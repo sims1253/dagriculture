@@ -79,7 +79,10 @@ describe("dagri_add_edge() refuses exactly the edges that close a cycle", {
         outcome <- ref_outcome(dagri_add_edge(graph, pair[[1]], pair[[2]], id = "probe"))
         if (closes_cycle) {
           expect_false(outcome$ok)
-          expect_identical(outcome$class, "dagri_error_cycle")
+          expect_identical(
+            outcome$class,
+            c("dagri_error_cycle", "rlang_error", "error", "condition")
+          )
         } else {
           expect_true(outcome$ok)
           expect_identical(outcome$value$edges[["probe"]]$to, pair[[2]])
@@ -237,6 +240,51 @@ describe("dagri_graph_diff() matches the original record-by-record diff", {
           )
         }
       }
+    }
+  })
+})
+
+describe("named and attributed values pass through as they did before", {
+  it("keeps the names of pending gate ids in dagri_plan()", {
+    g <- dagri_graph(dagri_registry(dagri_kind("k"))) |>
+      dagri_add_node("a", "k") |>
+      dagri_add_node("b", "k") |>
+      dagri_add_edge("a", "b", id = "e")
+    g <- dagri_add_gate(g, "e", c(reviewer = "approval"))
+    expect_identical(dagri_plan(g)$pending_gates, c(reviewer = "approval"))
+    expect_identical(
+      dagriculture:::dagri_pending_gates(g),
+      c(reviewer = "approval")
+    )
+  })
+
+  it("treats decorated id arguments as the original implementations did", {
+    set.seed(909)
+    for (graph in ref_graph_batch(910)) {
+      ids <- names(graph$nodes)
+      adj <- ref_adjacency(graph)
+      start <- ref_decorate(sample(ids, 1), 1)
+      expect_identical(
+        ref_outcome(dagri_descendants(graph, start)),
+        ref_outcome(ref_dfs(start, adj$forward))
+      )
+      expect_identical(
+        ref_outcome(dagri_ancestors(graph, start)),
+        ref_outcome(ref_dfs(start, adj$reverse))
+      )
+      targets <- vapply(sample(ids, sample(seq_along(ids), 1)), ref_decorate, "", p = 0.5)
+      expect_identical(
+        ref_outcome(dagri_plan(graph, targets = targets)),
+        ref_outcome(ref_plan(graph, targets = targets))
+      )
+      expect_identical(
+        ref_outcome(dagri_topo_order(graph, subset = targets)),
+        ref_outcome(ref_topo_order(graph, subset = targets))
+      )
+      expect_identical(
+        ref_outcome(dagri_terminal(graph, targets)),
+        ref_outcome(ref_terminal(graph, targets))
+      )
     }
   })
 })

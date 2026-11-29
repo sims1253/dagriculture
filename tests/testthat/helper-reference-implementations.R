@@ -12,20 +12,26 @@
 #   nodes, so the graph is a DAG.
 # - `parallel` is the probability that an edge is duplicated under another id.
 # - `self_loops` is the number of self-loop edges added.
+# - `decorate` is the probability that each id, label, endpoint, type and
+#   status value carries a name, an extra attribute, or both (see
+#   ref_decorate()). The editing API stores such values as given, so every
+#   function must treat them as the original implementation did.
 ref_random_graph <- function(
   n,
   m,
   acyclic = TRUE,
   parallel = 0.2,
   self_loops = 0L,
-  gates = 0.3
+  gates = 0.3,
+  decorate = 0
 ) {
+  deco <- function(x) ref_decorate(x, decorate)
   ids <- paste0("v", seq_len(n))
   nodes <- lapply(ids, function(id) {
     list(
-      id = id,
+      id = deco(id),
       kind = "k",
-      label = NULL,
+      label = if (stats::runif(1) < decorate) deco(paste("label", id)) else NULL,
       params = list(),
       state = "new",
       block_reason = "none",
@@ -59,7 +65,9 @@ ref_random_graph <- function(
 
   edge_ids <- sprintf("x%d", seq_along(from))
   edges <- Map(
-    function(eid, f, t) list(id = eid, from = f, to = t, type = "data", metadata = list()),
+    function(eid, f, t) {
+      list(id = deco(eid), from = deco(f), to = deco(t), type = deco("data"), metadata = list())
+    },
     edge_ids,
     ids[from],
     ids[to]
@@ -75,9 +83,9 @@ ref_random_graph <- function(
       gate_list <- Map(
         function(gid, eid) {
           list(
-            id = gid,
-            edge_id = eid,
-            status = if (stats::runif(1) < 0.4) "resolved" else "pending",
+            id = deco(gid),
+            edge_id = deco(eid),
+            status = deco(if (stats::runif(1) < 0.4) "resolved" else "pending"),
             metadata = list()
           )
         },
@@ -101,6 +109,22 @@ ref_random_graph <- function(
   )
 }
 
+# With probability `p`, give a single string a name, an extra attribute, or
+# both, the way a caller's named vector would arrive through the editing API.
+ref_decorate <- function(x, p) {
+  if (p <= 0 || stats::runif(1) >= p) {
+    return(x)
+  }
+  how <- sample(c("name", "attribute", "both"), 1)
+  if (how != "attribute") {
+    names(x) <- paste0("nm_", x)
+  }
+  if (how != "name") {
+    attr(x, "note") <- "decorated"
+  }
+  x
+}
+
 # The outcome of a call: its value, or the class, message and details of the
 # error it raised. Comparing outcomes compares both the happy path and the
 # refusals.
@@ -110,7 +134,7 @@ ref_outcome <- function(expr) {
     error = function(e) {
       list(
         ok = FALSE,
-        class = class(e)[[1]],
+        class = class(e),
         message = conditionMessage(e),
         details = e$details
       )
@@ -271,7 +295,8 @@ ref_graph_batch <- function(seed, count = 60, acyclic = NA) {
   lapply(seq_len(count), function(i) {
     n <- sample(c(1:8, 15, 40), 1)
     is_acyclic <- if (is.na(acyclic)) stats::runif(1) < 0.6 else acyclic
-    ref_random_graph(n, m = sample(0:(2 * n + 2), 1), acyclic = is_acyclic)
+    decorate <- if (i %% 2 == 0) 0.4 else 0
+    ref_random_graph(n, m = sample(0:(2 * n + 2), 1), acyclic = is_acyclic, decorate = decorate)
   })
 }
 

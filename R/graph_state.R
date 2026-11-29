@@ -360,7 +360,11 @@ dagri_pending_gates <- function(graph, targets = NULL, index = NULL) {
 }
 
 # Ids of the pending gates whose edge points into `scoped_targets`, in gate
-# insertion order.
+# insertion order. The loop is the original one, record for record: the same
+# `status != "pending"` test, the same missing-edge error, and `c()` to
+# collect the ids, so their names survive. Only the two lookups are new: the
+# gate's edge by position instead of by name, and scope membership through a
+# logical vector instead of `%in%` over the closure.
 dagri_pending_gates_impl <- function(graph, scoped_targets, index) {
   if (length(scoped_targets) == 0 || length(graph$gates) == 0) {
     return(character(0))
@@ -368,15 +372,31 @@ dagri_pending_gates_impl <- function(graph, scoped_targets, index) {
 
   in_scope <- logical(length(index$node_ids))
   in_scope[match(scoped_targets, index$node_ids)] <- TRUE
+  edges <- graph$edges
 
-  gates <- graph$gates
-  pending <- vapply(gates, function(gate) identical(gate$status, "pending"), logical(1))
-  gate_edge <- match(
-    vapply(gates, function(gate) as.character(gate$edge_id), character(1), USE.NAMES = FALSE),
-    index$edge_ids
-  )
-  keep <- pending & in_scope[index$edge_to[gate_edge]]
-  unlist(lapply(gates[keep], function(gate) gate$id), use.names = FALSE) %||% character(0)
+  pending_gates <- vector("list", length(graph$gates))
+  k <- 0L
+  for (gate in graph$gates) {
+    if (gate$status != "pending") {
+      next
+    }
+
+    at <- match(gate$edge_id, index$edge_ids)
+    if (is.na(at)) {
+      abort_dagri(
+        "dagri_error_not_found",
+        sprintf("Missing edge: %s.", gate$edge_id),
+        details = list(edge_id = gate$edge_id)
+      )
+    }
+
+    if (in_scope[[index$edge_to[[at]]]]) {
+      k <- k + 1L
+      pending_gates[k] <- list(gate$id)
+    }
+  }
+
+  do.call(c, c(list(character(0)), pending_gates[seq_len(k)]))
 }
 
 #' Build the per-node status view for a plan
