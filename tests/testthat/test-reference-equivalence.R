@@ -278,6 +278,34 @@ describe("public functions refuse damaged graphs as they did before", {
   })
 })
 
+describe("dagri_remove_node() removes what the original removed", {
+  it("drops the same edges and gates, in the same order, on random graphs", {
+    set.seed(1001)
+    for (graph in ref_graph_batch(1002)) {
+      for (id in sample(names(graph$nodes), min(3, length(graph$nodes)))) {
+        expect_identical(
+          ref_outcome(dagri_remove_node(graph, id)),
+          ref_outcome(ref_remove_node(graph, id))
+        )
+      }
+    }
+  })
+
+  it("removes a hub with a gate on every edge", {
+    hub <- ref_random_graph(2, 0)
+    for (k in 1:300) {
+      eid <- sprintf("x%d", k)
+      hub$edges[[eid]] <- list(id = eid, from = "v1", to = "v2", type = "data", metadata = list())
+      hub$gates[[sprintf("q%d", k)]] <- list(
+        id = sprintf("q%d", k), edge_id = eid, status = "pending", metadata = list()
+      )
+    }
+    hub$gates[["other"]] <- list(id = "other", edge_id = "x7", status = "resolved")
+    expect_identical(dagri_remove_node(hub, "v1"), ref_remove_node(hub, "v1"))
+    expect_length(dagri_remove_node(hub, "v1")$gates, 0)
+  })
+})
+
 describe("declared differences on graphs the validator should refuse", {
   # Both shapes pass dagri_validate_graph(); refusing them there is a later
   # change. The base indexed them by name and failed later, or not at all.

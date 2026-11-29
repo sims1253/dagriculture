@@ -165,10 +165,7 @@ dagri_remove_node <- function(graph, id) {
   if (length(incident_edge_ids) > 0) {
     graph$edges[incident_edge_ids] <- NULL
 
-    gate_ids <- names(Filter(
-      function(gate) gate$edge_id %in% incident_edge_ids,
-      graph$gates %||% list()
-    ))
+    gate_ids <- dagri_gates_on_edges(graph$gates %||% list(), incident_edge_ids)
     if (length(gate_ids) > 0) {
       graph$gates[gate_ids] <- NULL
     }
@@ -177,6 +174,17 @@ dagri_remove_node <- function(graph, id) {
   graph$nodes[[id]] <- NULL
   graph$version <- graph$version + 1L
   graph
+}
+
+# Names of the gates whose `edge_id` is one of `edge_ids`, in storage order.
+# One match() of all gate references against `edge_ids`; gates whose
+# references are not all single strings take the per-gate `%in%` test.
+dagri_gates_on_edges <- function(gates, edge_ids) {
+  gate_edges <- dagri_record_strings(gates, "edge_id")
+  if (is.null(gate_edges)) {
+    return(names(Filter(function(gate) gate$edge_id %in% edge_ids, gates)))
+  }
+  names(gates)[match(gate_edges, edge_ids, nomatch = 0L) > 0L]
 }
 
 #' Add an edge to a dagriculture graph

@@ -43,7 +43,10 @@ arg_value <- function(name, default) {
 lib_path <- arg_value("lib", NA_character_)
 out_path <- arg_value("out", "bench.csv")
 sizes <- as.integer(strsplit(arg_value("sizes", "100,1000,10000,100000"), ",")[[1]])
-shapes <- strsplit(arg_value("shapes", "chain,fan,layered,dense,parallel"), ",")[[1]]
+shapes <- strsplit(
+  arg_value("shapes", "chain,fan,layered,dense,parallel,gated,gated_fan"),
+  ","
+)[[1]]
 op_filter <- arg_value("ops", ".")
 budget <- as.numeric(arg_value("budget", "5"))
 loop_sizes <- as.integer(strsplit(arg_value("loop-sizes", "100,300,1000,3000"), ",")[[1]])
@@ -71,8 +74,9 @@ node_record <- function(id) {
 
 # Assemble a graph value from integer edge endpoints. Edge ids are "e<k>";
 # when `parallel` > 1 each (from, to) pair appears that many times with
-# distinct ids. Every tenth edge gets a gate; every other gate is resolved.
-assemble_graph <- function(n, from, to) {
+# distinct ids. Every `gate_every`-th edge gets a gate (every tenth by
+# default); every other gate is resolved.
+assemble_graph <- function(n, from, to, gate_every = 10L) {
   ids <- paste0("n", seq_len(n))
   nodes <- lapply(ids, node_record)
   names(nodes) <- ids
@@ -86,7 +90,7 @@ assemble_graph <- function(n, from, to) {
   )
   names(edges) <- edge_ids
 
-  gated <- edge_ids[seq(1, length(edge_ids), by = 10)]
+  gated <- edge_ids[seq(1, length(edge_ids), by = gate_every)]
   gate_ids <- paste0("g_", gated)
   gates <- Map(
     function(gid, eid, k) {
@@ -126,6 +130,9 @@ assemble_graph <- function(n, from, to) {
 #                                                         (E ~ 25V)
 # - parallel: a chain where each consecutive pair is joined by 4 edges with
 #   distinct ids                                          (E = 4(V - 1))
+# - gated: the parallel chain with a gate on every edge   (G = E = 4(V - 1))
+# - gated_fan: the fan with a gate on every edge, so removing the hub
+#   removes every edge and every gate                     (G = E = V - 1)
 make_shape <- function(shape, n) {
   set.seed(n)
   switch(
@@ -158,6 +165,13 @@ make_shape <- function(shape, n) {
       rep(seq_len(n - 1), each = 4),
       rep(seq_len(n - 1) + 1L, each = 4)
     ),
+    gated = assemble_graph(
+      n,
+      rep(seq_len(n - 1), each = 4),
+      rep(seq_len(n - 1) + 1L, each = 4),
+      gate_every = 1L
+    ),
+    gated_fan = assemble_graph(n, rep(1L, n - 1), seq_len(n - 1) + 1L, gate_every = 1L),
     stop("unknown shape ", shape)
   )
 }
@@ -212,6 +226,7 @@ operations <- function() {
     dagri_add_node = function(ctx) dagri_add_node(ctx$g, "new_node", "node"),
     dagri_update_node = function(ctx) dagri_update_node(ctx$g, ctx$mid, label = "x"),
     dagri_remove_node = function(ctx) dagri_remove_node(ctx$g, ctx$mid),
+    dagri_remove_node_first = function(ctx) dagri_remove_node(ctx$g, ctx$first),
     dagri_add_edge = function(ctx) dagri_add_edge(ctx$g, ctx$first, ctx$last, id = "new_edge"),
     dagri_update_edge = function(ctx) dagri_update_edge(ctx$g, ctx$mid_edge, type = "control"),
     dagri_remove_edge = function(ctx) dagri_remove_edge(ctx$g, ctx$mid_edge),

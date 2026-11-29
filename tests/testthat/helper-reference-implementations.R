@@ -853,3 +853,32 @@ ref_graph_diff <- function(before, after, include_values = FALSE) {
   }
   result
 }
+
+# --- Reference: node removal (the original) -------------------------------
+
+# The original dagri_remove_node(), which tests every gate against the
+# incident edge ids with `%in%`.
+ref_remove_node <- function(graph, id) {
+  ref_validate_graph(graph)
+  dagri_validate_id(id, "id")
+  if (!id %in% names(graph$nodes)) {
+    abort_dagri("dagri_error_not_found", sprintf("Node %s not found.", id))
+  }
+  incident_edge_ids <- names(Filter(
+    function(edge) identical(edge$from, id) || identical(edge$to, id),
+    graph$edges %||% list()
+  ))
+  if (length(incident_edge_ids) > 0) {
+    graph$edges[incident_edge_ids] <- NULL
+    gate_ids <- names(Filter(
+      function(gate) gate$edge_id %in% incident_edge_ids,
+      graph$gates %||% list()
+    ))
+    if (length(gate_ids) > 0) {
+      graph$gates[gate_ids] <- NULL
+    }
+  }
+  graph$nodes[[id]] <- NULL
+  graph$version <- graph$version + 1L
+  graph
+}
