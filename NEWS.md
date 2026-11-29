@@ -1,3 +1,29 @@
+# dagriculture (development version)
+
+## Performance
+
+- **Operations grow linearly with the size of the graph:** graph validation,
+  which every public function runs first, checked each edge against a fresh
+  set of node ids and so cost O(V * E); it now checks all references in one
+  vectorised pass. Traversal, topological ordering, cycle reporting, state
+  recomputation, planning, Mermaid rendering and graph diffing looked records
+  up by name or grew their results one element at a time, which made them
+  quadratic; they now work on integer positions and preallocated vectors.
+  Results, their order, and errors are unchanged. Sorting in
+  `dagri_order_edges()` and `dagri_edge_ids()` is unchanged. Measured on a 10 000-node
+  chain (before -> after): `dagri_add_node()` 14 s -> 57 ms,
+  `dagri_topo_order()` > 30 s -> 138 ms, `dagri_ancestors()` > 30 s -> 141 ms,
+  `dagri_mermaid()` > 30 s -> 0.6 s, and on a 1 000-node chain `dagri_plan()`
+  20 s -> 76 ms. A 100 000-node chain plans in about 10 s.
+- **Cycle errors are reported in linear time:** the nodes named by the
+  `dagri_error_cycle` from `dagri_topo_order()` and the planners are now found
+  with one strongly-connected-components pass; before, a cycle near the top of
+  a 1 000-node chain took more than 30 seconds to report.
+- Building a graph with one `dagri_add_node()` or `dagri_add_edge()` call per
+  element still costs time proportional to the graph per call, because each
+  call validates the whole graph: a 1 000-node chain now builds in about 11 s
+  instead of about 5 minutes on the same machine.
+
 # dagriculture 0.3.0
 
 This release covers all changes since 0.1.6. Version 0.2.0 was never

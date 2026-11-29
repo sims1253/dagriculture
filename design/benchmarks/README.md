@@ -22,3 +22,6 @@ Rscript design/benchmarks/report.R before.csv after.csv > report.md
 larger sizes, and a single call is interrupted after six times this) and
 `--loop-sizes` narrow a run. The directory is excluded from the package
 build.
+
+`results-2026-11.md` is the run that motivated and checked the performance
+work on `perf/measure-and-fix`, with its raw CSVs next to it.
