@@ -656,3 +656,42 @@ ref_mermaid <- function(
 
   paste0(paste(lines, collapse = "\n"), "\n")
 }
+
+# --- Reference: record diff (the original) -------------------------------
+
+# The original diff worker, which looks each shared record up by name.
+ref_diff_records <- function(before_map, after_map, common_ids, fields, include_values) {
+  changed_ids <- character(0)
+  changed_values <- stats::setNames(list(), character(0))
+
+  for (id in common_ids) {
+    before_record <- before_map[[id]]
+    after_record <- after_map[[id]]
+
+    differing <- fields[
+      !vapply(
+        fields,
+        function(field) identical(before_record[[field]], after_record[[field]]),
+        logical(1)
+      )
+    ]
+    if (length(differing) == 0) {
+      next
+    }
+
+    changed_ids <- c(changed_ids, id)
+    if (include_values) {
+      changed_values[[id]] <- stats::setNames(
+        lapply(
+          differing,
+          function(field) {
+            list(before = before_record[[field]], after = after_record[[field]])
+          }
+        ),
+        differing
+      )
+    }
+  }
+
+  list(changed_ids = changed_ids, values = changed_values)
+}

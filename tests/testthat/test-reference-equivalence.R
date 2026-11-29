@@ -202,3 +202,41 @@ describe("dagri_mermaid() renders what the original renderer rendered", {
     expect_identical(dagri_mermaid(graph), ref_mermaid(graph))
   })
 })
+
+describe("dagri_graph_diff() matches the original record-by-record diff", {
+  it("reports the same changes and values on random edits", {
+    set.seed(707)
+    for (graph in ref_graph_batch(708)) {
+      after <- graph
+      ids <- names(graph$nodes)
+      for (id in sample(ids, sample(0:length(ids), 1))) {
+        after$nodes[[id]]$label <- paste("changed", id)
+      }
+      for (eid in sample(names(graph$edges), sample(0:length(graph$edges), 1))) {
+        after$edges[[eid]]$type <- "control"
+      }
+      for (gid in sample(names(graph$gates), sample(0:length(graph$gates), 1))) {
+        after$gates[[gid]]$status <- "resolved"
+        after$gates[[gid]]$metadata <- list(touched = TRUE)
+      }
+      if (length(ids) > 1) {
+        after$nodes[[ids[[1]]]] <- NULL
+      }
+      after$nodes[["fresh"]] <- graph$nodes[[1]]
+      for (fields in list(c("label", "state"), c("type", "metadata"), "status")) {
+        for (values in c(FALSE, TRUE)) {
+          common <- intersect(names(after$nodes), names(graph$nodes))
+          expect_identical(
+            dagri_diff_records(graph$nodes, after$nodes, common, fields, values),
+            ref_diff_records(graph$nodes, after$nodes, common, fields, values)
+          )
+          common <- intersect(names(after$edges), names(graph$edges))
+          expect_identical(
+            dagri_diff_records(graph$edges, after$edges, common, fields, values),
+            ref_diff_records(graph$edges, after$edges, common, fields, values)
+          )
+        }
+      }
+    }
+  })
+})
