@@ -247,7 +247,7 @@ dagri_add_edge <- function(graph, from, to, type = "data", id = NULL, metadata =
   )
 
   dagri_validate_not_self_loop(edge)
-  if (dagri_has_path(graph, to, from)) {
+  if (dagri_path_exists(dagri_index(graph), to, from)) {
     abort_dagri("dagri_error_cycle", "Cycle detected.")
   }
 

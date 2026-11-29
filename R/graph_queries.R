@@ -139,8 +139,7 @@ dagri_dfs <- function(start, direction = c("forward", "reverse"), index) {
 dagri_ancestors <- function(graph, node_id) {
   dagri_validate_graph(graph)
   dagri_validate_single_node(graph, node_id)
-  index <- dagri_adjacency(graph)
-  dagri_dfs(node_id, direction = "reverse", index)
+  dagri_reach_ids(dagri_index(graph), node_id, "reverse")
 }
 
 #' Get all descendants
@@ -153,8 +152,7 @@ dagri_ancestors <- function(graph, node_id) {
 dagri_descendants <- function(graph, node_id) {
   dagri_validate_graph(graph)
   dagri_validate_single_node(graph, node_id)
-  index <- dagri_adjacency(graph)
-  dagri_dfs(node_id, direction = "forward", index)
+  dagri_reach_ids(dagri_index(graph), node_id, "forward")
 }
 
 #' Check path existence
@@ -167,9 +165,25 @@ dagri_has_path <- function(graph, from, to) {
   dagri_validate_graph(graph)
   dagri_validate_single_node(graph, from)
   dagri_validate_single_node(graph, to)
-  index <- dagri_adjacency(graph)
+  dagri_path_exists(dagri_index(graph), from, to)
+}
 
-  to %in% dagri_dfs(from, direction = "forward", index)
+# Node ids reachable from the node `start` (excluding `start` unless it lies on
+# a cycle), in breadth-first discovery order.
+dagri_reach_ids <- function(index, start, direction = c("forward", "reverse")) {
+  direction <- match.arg(direction)
+  csr <- if (direction == "forward") index$succ else index$pred
+  node_ids <- index$node_ids
+  node_ids[dagri_reach(csr, match(start, node_ids), length(node_ids))]
+}
+
+# Whether the node `to` is reachable from the node `from` by a path of at least
+# one edge. Stops searching as soon as `to` is found.
+dagri_path_exists <- function(index, from, to) {
+  node_ids <- index$node_ids
+  target <- match(to, node_ids)
+  reached <- dagri_reach(index$succ, match(from, node_ids), length(node_ids), stop_at = target)
+  target %in% reached
 }
 
 #' Get graph roots

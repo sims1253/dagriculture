@@ -29,3 +29,62 @@ describe("dagri_validate_graph() matches the per-record reference", {
     )
   })
 })
+
+describe("the adjacency index matches the original edge-by-edge build", {
+  it("builds identical maps on random graphs", {
+    for (graph in ref_graph_batch(101)) {
+      expect_identical(dagri_adjacency(graph), ref_adjacency(graph))
+    }
+  })
+})
+
+describe("ancestors, descendants and has_path match the original traversal", {
+  it("returns the same nodes in the same order, on DAGs and cyclic graphs", {
+    for (graph in ref_graph_batch(202)) {
+      adj <- ref_adjacency(graph)
+      for (id in names(graph$nodes)) {
+        expect_identical(dagri_descendants(graph, id), ref_dfs(id, adj$forward))
+        expect_identical(dagri_ancestors(graph, id), ref_dfs(id, adj$reverse))
+      }
+      ids <- names(graph$nodes)
+      for (k in seq_len(min(30, length(ids)^2))) {
+        pair <- sample(ids, 2, replace = TRUE)
+        expect_identical(
+          dagri_has_path(graph, pair[[1]], pair[[2]]),
+          pair[[2]] %in% ref_dfs(pair[[1]], adj$forward)
+        )
+      }
+    }
+  })
+
+  it("refuses graphs with self-loops before traversing", {
+    set.seed(203)
+    for (i in 1:20) {
+      graph <- ref_random_graph(6, 8, self_loops = 1L)
+      id <- names(graph$nodes)[[1]]
+      expect_error(dagri_descendants(graph, id), class = "dagri_error_cycle")
+      expect_error(dagri_has_path(graph, id, id), class = "dagri_error_cycle")
+    }
+  })
+})
+
+describe("dagri_add_edge() refuses exactly the edges that close a cycle", {
+  it("agrees with a path search on random DAGs", {
+    for (graph in ref_graph_batch(303, acyclic = TRUE)) {
+      ids <- names(graph$nodes)
+      adj <- ref_adjacency(graph)
+      for (k in seq_len(min(20, length(ids)^2))) {
+        pair <- sample(ids, 2, replace = TRUE)
+        closes_cycle <- pair[[1]] == pair[[2]] || pair[[1]] %in% ref_dfs(pair[[2]], adj$forward)
+        outcome <- ref_outcome(dagri_add_edge(graph, pair[[1]], pair[[2]], id = "probe"))
+        if (closes_cycle) {
+          expect_false(outcome$ok)
+          expect_identical(outcome$class, "dagri_error_cycle")
+        } else {
+          expect_true(outcome$ok)
+          expect_identical(outcome$value$edges[["probe"]]$to, pair[[2]])
+        }
+      }
+    }
+  })
+})

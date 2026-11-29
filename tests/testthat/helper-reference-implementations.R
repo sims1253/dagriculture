@@ -213,3 +213,62 @@ ref_damage_graph <- function(graph) {
   )
   graph
 }
+
+# --- Reference: adjacency maps and traversal (the original loops) --------
+
+ref_adjacency <- function(graph) {
+  empty <- function(ids) stats::setNames(rep(list(character(0)), length(ids)), ids)
+  node_ids <- names(graph$nodes)
+  forward <- empty(node_ids)
+  reverse <- empty(node_ids)
+  forward_edges <- empty(node_ids)
+  reverse_edges <- empty(node_ids)
+  for (eid in names(graph$edges)) {
+    edge <- graph$edges[[eid]]
+    forward[[edge$from]] <- unique(c(forward[[edge$from]], edge$to))
+    reverse[[edge$to]] <- unique(c(reverse[[edge$to]], edge$from))
+    forward_edges[[edge$from]] <- c(forward_edges[[edge$from]], eid)
+    reverse_edges[[edge$to]] <- c(reverse_edges[[edge$to]], eid)
+  }
+  pending <- empty(names(graph$edges))
+  for (gid in names(graph$gates)) {
+    gate <- graph$gates[[gid]]
+    if (identical(gate$status, "pending")) {
+      pending[[gate$edge_id]] <- c(pending[[gate$edge_id]], gid)
+    }
+  }
+  list(
+    forward = forward,
+    reverse = reverse,
+    forward_edges = forward_edges,
+    reverse_edges = reverse_edges,
+    pending_gate_ids_by_edge = pending
+  )
+}
+
+# The original traversal: take the head of the stack, skip it if visited,
+# otherwise record it and append its neighbours.
+ref_dfs <- function(start, neighbors) {
+  visited <- character(0)
+  stack <- neighbors[[start]]
+  while (length(stack) > 0) {
+    curr <- stack[1]
+    stack <- stack[-1]
+    if (!curr %in% visited) {
+      visited <- c(visited, curr)
+      stack <- c(stack, neighbors[[curr]])
+    }
+  }
+  visited
+}
+
+# A seeded batch of random graphs: DAGs and cyclic graphs of several sizes,
+# with parallel edges and gates.
+ref_graph_batch <- function(seed, count = 60, acyclic = NA) {
+  set.seed(seed)
+  lapply(seq_len(count), function(i) {
+    n <- sample(c(1:8, 15, 40), 1)
+    is_acyclic <- if (is.na(acyclic)) stats::runif(1) < 0.6 else acyclic
+    ref_random_graph(n, m = sample(0:(2 * n + 2), 1), acyclic = is_acyclic)
+  })
+}
