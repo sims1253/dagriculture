@@ -196,23 +196,73 @@ ref_validate_references <- function(graph) {
   invisible(graph)
 }
 
+# The original entry-point validator: the structural checks, then the
+# per-record reference loops.
+ref_validate_graph <- function(graph) {
+  if (!is.list(graph) || inherits(graph, "data.frame")) {
+    abort_dagri(
+      "dagri_error_invalid_argument",
+      "`graph` must be a list created by dagri_graph()."
+    )
+  }
+  required_fields <- c("registry", "nodes", "edges", "gates", "version")
+  missing_fields <- setdiff(required_fields, names(graph))
+  if (length(missing_fields) > 0) {
+    abort_dagri(
+      "dagri_error_invalid_argument",
+      sprintf(
+        "`graph` is missing required fields: %s. Use dagri_graph() to create a valid graph.",
+        paste(missing_fields, collapse = ", ")
+      )
+    )
+  }
+  component_ok <- c(
+    registry = is.list(graph$registry) && !inherits(graph$registry, "data.frame"),
+    nodes = is.list(graph$nodes) && !inherits(graph$nodes, "data.frame"),
+    edges = is.list(graph$edges) && !inherits(graph$edges, "data.frame"),
+    gates = is.list(graph$gates) && !inherits(graph$gates, "data.frame")
+  )
+  invalid_components <- names(component_ok)[!component_ok]
+  if (length(invalid_components) > 0) {
+    abort_dagri(
+      "dagri_error_invalid_argument",
+      sprintf(
+        "`graph` has invalid components: %s.",
+        paste(invalid_components, collapse = ", ")
+      )
+    )
+  }
+  if (!is.integer(graph$version) || length(graph$version) != 1 || is.na(graph$version)) {
+    abort_dagri(
+      "dagri_error_invalid_argument",
+      "`graph$version` must be a single integer."
+    )
+  }
+  ref_validate_references(graph)
+}
+
 # Damage a valid random graph in one of several ways the validator must
 # notice (or, for the harmless variants, must accept).
-ref_damage_graph <- function(graph) {
+ref_damage_kinds <- c(
+  "dangling_from", "dangling_to", "self_loop", "no_from", "atomic_edge",
+  "null_edge", "na_from", "vector_from", "named_from", "partial_name",
+  "factor_from", "dangling_gate", "malformed_gate", "na_gate",
+  "vector_gate", "none"
+)
+
+# The two damages the validator lets through and the index now treats
+# differently from the base (declared differences, see NEWS): an endpoint
+# vector of two or more ids, and an edge whose `from` is only reachable by
+# partial matching of `$from`.
+ref_declared_damage <- c("vector_from", "partial_name")
+
+ref_damage_graph <- function(graph, kinds = ref_damage_kinds) {
   if (length(graph$edges) == 0) {
     return(graph)
   }
   k <- sample.int(length(graph$edges), 1)
   eid <- names(graph$edges)[[k]]
-  how <- sample(
-    c(
-      "dangling_from", "dangling_to", "self_loop", "no_from", "atomic_edge",
-      "null_edge", "na_from", "vector_from", "named_from", "partial_name",
-      "factor_from", "dangling_gate", "malformed_gate", "na_gate",
-      "vector_gate", "none"
-    ),
-    1
-  )
+  how <- sample(kinds, 1)
   switch(
     how,
     dangling_from = graph$edges[[eid]]$from <- "ghost",
@@ -303,8 +353,14 @@ ref_graph_batch <- function(seed, count = 60, acyclic = NA) {
 # --- Reference: topological order and the cycle report (the original) ----
 
 ref_topo_order <- function(graph, subset = NULL) {
+  ref_validate_graph(graph)
   index <- ref_adjacency(graph)
-  nodes_to_consider <- if (is.null(subset)) names(graph$nodes) else unique(subset)
+  nodes_to_consider <- if (is.null(subset)) {
+    names(graph$nodes)
+  } else {
+    # Unchanged since the base, so the package's copy is the original.
+    dagri_validate_node_ids(graph, subset, arg = "subset")
+  }
   if (length(nodes_to_consider) == 0) {
     return(character(0))
   }
@@ -357,6 +413,7 @@ ref_topo_order <- function(graph, subset = NULL) {
 # --- Reference: state derivation and planning (the original loops) -------
 
 ref_recompute_state <- function(graph) {
+  ref_validate_graph(graph)
   index <- ref_adjacency(graph)
   for (n_id in ref_topo_order(graph)) {
     up_edges <- graph$edges[index$reverse_edges[[n_id]]]
@@ -387,18 +444,21 @@ ref_recompute_state <- function(graph) {
 }
 
 ref_target_closure <- function(graph, targets = NULL) {
+  ref_validate_graph(graph)
   if (is.null(targets)) {
     return(names(graph$nodes))
   }
+  targets <- dagri_validate_node_ids(graph, targets, arg = "targets")
   index <- ref_adjacency(graph)
   all_targets <- character(0)
-  for (target in unique(targets)) {
+  for (target in targets) {
     all_targets <- unique(c(all_targets, target, ref_dfs(target, index$reverse)))
   }
   all_targets
 }
 
 ref_terminal <- function(graph, targets = NULL) {
+  ref_validate_graph(graph)
   index <- ref_adjacency(graph)
   scoped <- ref_target_closure(graph, targets)
   terminal <- character(0)
@@ -419,7 +479,15 @@ ref_pending_gates <- function(graph, scoped) {
     if (gate$status != "pending") {
       next
     }
-    if (graph$edges[[gate$edge_id]]$to %in% scoped) {
+    edge <- graph$edges[[gate$edge_id]]
+    if (is.null(edge)) {
+      abort_dagri(
+        "dagri_error_not_found",
+        sprintf("Missing edge: %s.", gate$edge_id),
+        details = list(edge_id = gate$edge_id)
+      )
+    }
+    if (edge$to %in% scoped) {
       pending <- c(pending, gate$id)
     }
   }
@@ -482,6 +550,9 @@ ref_node_status <- function(graph, topo_order, external_blocked) {
 }
 
 ref_plan <- function(graph, targets = NULL, external_holds = list()) {
+  ref_validate_graph(graph)
+  # Unchanged since the base, so the package's copy is the original.
+  external_holds <- dagri_validate_external_holds(graph, external_holds)
   graph <- ref_recompute_state(graph)
   targets <- ref_target_closure(graph, targets)
   topo <- ref_topo_order(graph, subset = targets)
@@ -494,9 +565,6 @@ ref_plan <- function(graph, targets = NULL, external_holds = list()) {
   blocked_list <- all_blocked[intersect(targets, names(all_blocked))]
   if (length(blocked_list) == 0) {
     blocked_list <- stats::setNames(list(), character(0))
-  }
-  if (length(external_holds) == 0) {
-    external_holds <- stats::setNames(list(), character(0))
   }
   external_blocked <- ref_external_blocked(graph, targets, topo, external_holds)
   structure(
@@ -528,7 +596,7 @@ ref_mermaid <- function(
   class_defs = character(),
   header = character()
 ) {
-  dagri_validate_graph(graph)
+  ref_validate_graph(graph)
 
   if (
     !is.character(direction) || length(direction) != 1L || is.na(direction) || !nzchar(direction)
@@ -721,4 +789,67 @@ ref_diff_records <- function(before_map, after_map, common_ids, fields, include_
   }
 
   list(changed_ids = changed_ids, values = changed_values)
+}
+
+# The original public diff, on the original record worker. The edge map is
+# unchanged since the base, so the package's copy is the original.
+ref_graph_diff <- function(before, after, include_values = FALSE) {
+  ref_validate_graph(before)
+  ref_validate_graph(after)
+  dagri_validate_flag(include_values, "include_values")
+
+  before_nodes <- names(before$nodes %||% list()) %||% character(0)
+  after_nodes <- names(after$nodes %||% list()) %||% character(0)
+  before_gates <- names(before$gates %||% list()) %||% character(0)
+  after_gates <- names(after$gates %||% list()) %||% character(0)
+
+  before_edge_map <- dagri_edge_map(before$edges %||% list())
+  after_edge_map <- dagri_edge_map(after$edges %||% list())
+  # Same as dagri_edge_ids() on the same collections: sorted unique keys.
+  before_edges <- sort(unique(names(before_edge_map)))
+  after_edges <- sort(unique(names(after_edge_map)))
+
+  # intersect() preserves the order of its first argument, so shared ids are
+  # compared in `after`'s named-map insertion order and changed_* inherits it.
+  node_diff <- ref_diff_records(
+    before$nodes %||% list(),
+    after$nodes %||% list(),
+    intersect(after_nodes, before_nodes),
+    c("kind", "label", "params", "state", "block_reason", "metadata"),
+    include_values
+  )
+  edge_diff <- ref_diff_records(
+    before_edge_map,
+    after_edge_map,
+    intersect(names(after_edge_map), before_edges),
+    c("from", "to", "type", "metadata"),
+    include_values
+  )
+  gate_diff <- ref_diff_records(
+    before$gates %||% list(),
+    after$gates %||% list(),
+    intersect(after_gates, before_gates),
+    c("edge_id", "status", "metadata"),
+    include_values
+  )
+
+  result <- list(
+    added_nodes = setdiff(after_nodes, before_nodes),
+    removed_nodes = setdiff(before_nodes, after_nodes),
+    added_edges = setdiff(after_edges, before_edges),
+    removed_edges = setdiff(before_edges, after_edges),
+    added_gates = setdiff(after_gates, before_gates),
+    removed_gates = setdiff(before_gates, after_gates),
+    changed_nodes = node_diff$changed_ids,
+    changed_edges = edge_diff$changed_ids,
+    changed_gates = gate_diff$changed_ids
+  )
+  if (include_values) {
+    result$values <- list(
+      nodes = node_diff$values,
+      edges = edge_diff$values,
+      gates = gate_diff$values
+    )
+  }
+  result
 }

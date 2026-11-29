@@ -206,7 +206,7 @@ describe("dagri_mermaid() renders what the original renderer rendered", {
   })
 })
 
-describe("dagri_graph_diff() matches the original record-by-record diff", {
+describe("dagri_graph_diff() matches the original diff", {
   it("reports the same changes and values on random edits", {
     set.seed(707)
     for (graph in ref_graph_batch(708)) {
@@ -224,23 +224,76 @@ describe("dagri_graph_diff() matches the original record-by-record diff", {
       }
       if (length(ids) > 1) {
         after$nodes[[ids[[1]]]] <- NULL
+        after$edges <- Filter(function(e) e$from != ids[[1]] && e$to != ids[[1]], after$edges)
+        after$gates <- Filter(function(q) q$edge_id %in% names(after$edges), after$gates)
       }
       after$nodes[["fresh"]] <- graph$nodes[[1]]
-      for (fields in list(c("label", "state"), c("type", "metadata"), "status")) {
-        for (values in c(FALSE, TRUE)) {
-          common <- intersect(names(after$nodes), names(graph$nodes))
-          expect_identical(
-            dagri_diff_records(graph$nodes, after$nodes, common, fields, values),
-            ref_diff_records(graph$nodes, after$nodes, common, fields, values)
-          )
-          common <- intersect(names(after$edges), names(graph$edges))
-          expect_identical(
-            dagri_diff_records(graph$edges, after$edges, common, fields, values),
-            ref_diff_records(graph$edges, after$edges, common, fields, values)
-          )
-        }
+      if (stats::runif(1) < 0.3) {
+        after$edges <- unname(after$edges)
+      }
+      for (values in c(FALSE, TRUE)) {
+        expect_identical(
+          ref_outcome(dagri_graph_diff(graph, after, include_values = values)),
+          ref_outcome(ref_graph_diff(graph, after, include_values = values))
+        )
+        expect_identical(
+          ref_outcome(dagri_graph_diff(after, graph, include_values = values)),
+          ref_outcome(ref_graph_diff(after, graph, include_values = values))
+        )
       }
     }
+  })
+})
+
+describe("public functions refuse damaged graphs as they did before", {
+  it("raises the same condition, or returns the same value", {
+    set.seed(808)
+    for (trial in seq_len(150)) {
+      n <- sample(c(2:6, 20), 1)
+      graph <- ref_random_graph(n, m = sample(1:(2 * n), 1), decorate = 0.3)
+      graph <- ref_damage_graph(graph, setdiff(ref_damage_kinds, ref_declared_damage))
+      id <- names(graph$nodes)[[1]]
+      info <- paste("trial", trial)
+      expect_identical(
+        ref_outcome(dagri_topo_order(graph)), ref_outcome(ref_topo_order(graph)),
+        info = info
+      )
+      expect_identical(
+        ref_outcome(dagri_plan(graph, targets = id)), ref_outcome(ref_plan(graph, targets = id)),
+        info = info
+      )
+      expect_identical(
+        ref_outcome(dagri_terminal(graph)), ref_outcome(ref_terminal(graph)),
+        info = info
+      )
+      expect_identical(
+        ref_outcome(dagri_mermaid(graph)), ref_outcome(ref_mermaid(graph)),
+        info = info
+      )
+      expect_identical(
+        ref_outcome(dagri_graph_diff(graph, graph)), ref_outcome(ref_graph_diff(graph, graph)),
+        info = info
+      )
+    }
+  })
+})
+
+describe("declared differences on graphs the validator should refuse", {
+  # Both shapes pass dagri_validate_graph(); refusing them there is a later
+  # change. The base indexed them by name and failed later, or not at all.
+  it("refuses an edge endpoint vector of two or more ids when indexing", {
+    graph <- ref_random_graph(3, 2, parallel = 0)
+    graph$edges[[1]]$from <- c(graph$edges[[1]]$from, "v1")
+    expect_silent(dagri_validate_graph(graph))
+    expect_error(dagri_topo_order(graph), "values must be length 1")
+  })
+
+  it("does not read `from` through partial matching of a longer field name", {
+    graph <- ref_random_graph(3, 2, parallel = 0)
+    graph$edges[[1]]$fromage <- graph$edges[[1]]$from
+    graph$edges[[1]]$from <- NULL
+    expect_silent(dagri_validate_graph(graph))
+    expect_error(dagri_topo_order(graph), "values must be length 1")
   })
 })
 
