@@ -1,6 +1,12 @@
 # --- Internal: label sanitization ---
 
 dagri_mermaid_sanitize <- function(x) {
+  dagri_mermaid_clean(dagri_mermaid_as_string(x))
+}
+
+# A label value as one string: `NULL`, `NA` and values that do not coerce to
+# a single string become "".
+dagri_mermaid_as_string <- function(x) {
   if (is.null(x)) {
     return("")
   }
@@ -10,10 +16,15 @@ dagri_mermaid_sanitize <- function(x) {
       return("")
     }
   }
-  # Mermaid breaks on `"`, brackets, braces, pipes, angle brackets, and
-  # embedded newlines. Replace `"` with `'` (readable inside the quoted
-  # label) and the rest with a single space, then collapse runs of
-  # whitespace so hostile labels stay on one rendered line.
+  x
+}
+
+# Mermaid breaks on `"`, brackets, braces, pipes, angle brackets, and
+# embedded newlines. Replace `"` with `'` (readable inside the quoted
+# label) and the rest with a single space, then collapse runs of
+# whitespace so hostile labels stay on one rendered line. Vectorised, so a
+# whole graph's labels are cleaned with four regular expression passes.
+dagri_mermaid_clean <- function(x) {
   x <- gsub('"', "'", x, fixed = TRUE)
   x <- gsub("[][(){}|<>]", " ", x)
   x <- gsub("[\r\n]", " ", x)
@@ -329,61 +340,84 @@ dagri_mermaid <- function(
     )
   }
 
-  # Gates grouped by edge id, in graph insertion order. Pending gates are
-  # always collected; resolved gates only when include_resolved_gates is on.
-  gates_by_edge <- list()
-  for (gate in graph$gates) {
-    if (
+  # Gates grouped by edge, in graph insertion order. Pending gates are always
+  # collected; resolved gates only when include_resolved_gates is on. A gate
+  # belongs to the first edge with its `edge_id`, as `[[` would find it.
+  edge_ids <- names(graph$edges) %||% character(0)
+  gates <- graph$gates
+  shown <- vapply(
+    gates,
+    function(gate) {
       identical(gate$status, "pending") ||
         (include_resolved_gates && identical(gate$status, "resolved"))
-    ) {
-      gates_by_edge[[gate$edge_id]] <- c(gates_by_edge[[gate$edge_id]], list(gate))
-    }
-  }
+    },
+    logical(1)
+  )
+  gates <- gates[shown]
+  gate_edge <- match(
+    vapply(gates, function(gate) as.character(gate$edge_id), character(1), USE.NAMES = FALSE),
+    edge_ids
+  )
+  gates_by_edge <- split(unname(gates), factor(gate_edge, levels = seq_along(edge_ids)))
 
-  for (node_id in names(graph$nodes)) {
-    node <- graph$nodes[[node_id]]
-    label_raw <- node_label(node)
-    label <- dagri_mermaid_sanitize(label_raw)
-    lines <- c(lines, sprintf("  %s[\"%s\"]", node_id, label))
-
-    klass <- node_class(node)
-    if (is.character(klass) && length(klass) == 1L && !is.na(klass) && nzchar(klass)) {
-      lines <- c(lines, sprintf("  class %s %s", node_id, klass))
-    }
-  }
-
-  for (edge_id in names(graph$edges)) {
-    edge <- graph$edges[[edge_id]]
-    included <- gates_by_edge[[edge_id]]
-    if (length(included) == 0L) {
-      lines <- c(lines, sprintf("  %s --> %s", edge$from, edge$to))
-      next
-    }
-    has_resolved <- any(
-      vapply(included, function(gate) identical(gate$status, "resolved"), logical(1))
-    )
-    if (is.null(gate_label) && !has_resolved) {
-      # Historical default: all pending gate ids under one `gate:` prefix,
-      # sanitized as a single string. Kept verbatim for byte-compatibility.
-      ids <- vapply(included, function(gate) gate$id, character(1))
-      annotation <- dagri_mermaid_sanitize(sprintf("gate: %s", paste(ids, collapse = ", ")))
-    } else {
-      segments <- vapply(
-        included,
-        function(gate) {
-          dagri_mermaid_gate_segment(gate, edge, gate_label, include_resolved_gates)
-        },
-        character(1)
-      )
-      annotation <- if (is.null(gate_label)) {
-        paste0("gate: ", paste(segments, collapse = ", "))
-      } else {
-        paste(segments, collapse = ", ")
+  # One block of lines per node and per edge, joined once at the end.
+  node_ids <- names(graph$nodes) %||% character(0)
+  nodes <- graph$nodes[match(node_ids, node_ids)]
+  # Callbacks run node by node, label first, as before; the labels are then
+  # cleaned in one vectorised pass.
+  node_parts <- lapply(nodes, function(node) {
+    list(label = dagri_mermaid_as_string(node_label(node)), klass = node_class(node))
+  })
+  labels <- dagri_mermaid_clean(
+    vapply(node_parts, function(part) part$label, character(1), USE.NAMES = FALSE)
+  )
+  node_lines <- .mapply(
+    function(node_id, label, part) {
+      line <- sprintf("  %s[\"%s\"]", node_id, label)
+      klass <- part$klass
+      if (is.character(klass) && length(klass) == 1L && !is.na(klass) && nzchar(klass)) {
+        line <- c(line, sprintf("  class %s %s", node_id, klass))
       }
-    }
-    lines <- c(lines, sprintf("  %s -- \"%s\" --> %s", edge$from, annotation, edge$to))
-  }
+      line
+    },
+    list(node_ids, labels, node_parts),
+    NULL
+  )
 
+  edges <- graph$edges[match(edge_ids, edge_ids)]
+  edge_lines <- .mapply(
+    function(edge, included) {
+      if (length(included) == 0L) {
+        return(sprintf("  %s --> %s", edge$from, edge$to))
+      }
+      has_resolved <- any(
+        vapply(included, function(gate) identical(gate$status, "resolved"), logical(1))
+      )
+      if (is.null(gate_label) && !has_resolved) {
+        # Historical default: all pending gate ids under one `gate:` prefix,
+        # sanitized as a single string. Kept verbatim for byte-compatibility.
+        ids <- vapply(included, function(gate) gate$id, character(1))
+        annotation <- dagri_mermaid_sanitize(sprintf("gate: %s", paste(ids, collapse = ", ")))
+      } else {
+        segments <- vapply(
+          included,
+          function(gate) {
+            dagri_mermaid_gate_segment(gate, edge, gate_label, include_resolved_gates)
+          },
+          character(1)
+        )
+        annotation <- if (is.null(gate_label)) {
+          paste0("gate: ", paste(segments, collapse = ", "))
+        } else {
+          paste(segments, collapse = ", ")
+        }
+      }
+      sprintf("  %s -- \"%s\" --> %s", edge$from, annotation, edge$to)
+    },
+    list(edges, gates_by_edge[match(edge_ids, edge_ids)]),
+    NULL
+  )
+
+  lines <- c(lines, unlist(node_lines), unlist(edge_lines))
   paste0(paste(lines, collapse = "\n"), "\n")
 }

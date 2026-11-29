@@ -162,3 +162,43 @@ describe("state derivation and planning match the original loops", {
     }
   })
 })
+
+describe("dagri_mermaid() renders what the original renderer rendered", {
+  it("matches with default and custom callbacks, with and without resolved gates", {
+    set.seed(606)
+    label_cb <- function(node) if (node$id == "v2") NULL else paste0("<", node$id, ">")
+    class_cb <- function(node) if (nchar(node$id) %% 2 == 0) "even" else NA_character_
+    gate_cb <- function(gate, edge) {
+      if (gate$id == "q1") NA else sprintf("%s on %s->%s", gate$id, edge$from, edge$to)
+    }
+    for (graph in ref_graph_batch(607)) {
+      for (resolved in c(FALSE, TRUE)) {
+        expect_identical(
+          dagri_mermaid(graph, include_resolved_gates = resolved),
+          ref_mermaid(graph, include_resolved_gates = resolved)
+        )
+        expect_identical(
+          dagri_mermaid(
+            graph,
+            node_label = label_cb, node_class = class_cb, gate_label = gate_cb,
+            include_resolved_gates = resolved, direction = "LR",
+            class_defs = "classDef even fill:#eee", header = "%%{init: {}}%%"
+          ),
+          ref_mermaid(
+            graph,
+            node_label = label_cb, node_class = class_cb, gate_label = gate_cb,
+            include_resolved_gates = resolved, direction = "LR",
+            class_defs = "classDef even fill:#eee", header = "%%{init: {}}%%"
+          )
+        )
+      }
+    }
+  })
+
+  it("keeps a gate on every edge that shares its edge id", {
+    graph <- ref_random_graph(4, 3, parallel = 0)
+    graph$edges <- c(graph$edges, graph$edges[1])
+    graph$gates <- list(q1 = list(id = "q1", edge_id = names(graph$edges)[[1]], status = "pending"))
+    expect_identical(dagri_mermaid(graph), ref_mermaid(graph))
+  })
+})

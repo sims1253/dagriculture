@@ -486,3 +486,173 @@ ref_plan <- function(graph, targets = NULL, external_holds = list()) {
     class = c("dagri_plan", "list")
   )
 }
+
+# --- Reference: Mermaid rendering (the original) -------------------------
+
+# The original renderer, which grows `lines` one node and one edge at a
+# time and looks records up by name.
+ref_mermaid <- function(
+  graph,
+  node_label = NULL,
+  node_class = NULL,
+  direction = "TD",
+  gate_label = NULL,
+  include_resolved_gates = FALSE,
+  class_defs = character(),
+  header = character()
+) {
+  dagri_validate_graph(graph)
+
+  if (
+    !is.character(direction) || length(direction) != 1L || is.na(direction) || !nzchar(direction)
+  ) {
+    abort_dagri(
+      "dagri_error_invalid_argument",
+      sprintf(
+        "`direction` must be a single non-NA character string, got %s.",
+        paste(class(direction), collapse = "/")
+      )
+    )
+  }
+  if (is.null(node_label)) {
+    node_label <- function(node) node$label %||% node$id
+  } else if (!is.function(node_label)) {
+    abort_dagri(
+      "dagri_error_invalid_argument",
+      sprintf(
+        "`node_label` must be NULL or a function, got %s.",
+        paste(class(node_label), collapse = "/")
+      )
+    )
+  }
+  if (is.null(node_class)) {
+    node_class <- function(node) node$state %||% NA_character_
+  } else if (!is.function(node_class)) {
+    abort_dagri(
+      "dagri_error_invalid_argument",
+      sprintf(
+        "`node_class` must be NULL or a function, got %s.",
+        paste(class(node_class), collapse = "/")
+      )
+    )
+  }
+  if (!is.null(gate_label) && !is.function(gate_label)) {
+    abort_dagri(
+      "dagri_error_invalid_argument",
+      sprintf(
+        "`gate_label` must be NULL or a function, got %s.",
+        paste(class(gate_label), collapse = "/")
+      )
+    )
+  }
+  if (
+    !is.logical(include_resolved_gates) ||
+      length(include_resolved_gates) != 1L ||
+      is.na(include_resolved_gates)
+  ) {
+    abort_dagri(
+      "dagri_error_invalid_argument",
+      sprintf(
+        "`include_resolved_gates` must be a single non-NA logical, got %s.",
+        paste(class(include_resolved_gates), collapse = "/")
+      )
+    )
+  }
+  if (is.null(class_defs)) {
+    class_defs <- character()
+  }
+  if (!is.character(class_defs) || anyNA(class_defs)) {
+    abort_dagri(
+      "dagri_error_invalid_argument",
+      sprintf(
+        paste0(
+          "`class_defs` must be a character vector of Mermaid classDef ",
+          "statements without NAs, got %s."
+        ),
+        paste(class(class_defs), collapse = "/")
+      )
+    )
+  }
+  if (is.null(header)) {
+    header <- character()
+  }
+  if (!is.character(header) || anyNA(header)) {
+    abort_dagri(
+      "dagri_error_invalid_argument",
+      sprintf(
+        "`header` must be a character vector of single non-NA Mermaid preamble lines, got %s.",
+        paste(class(header), collapse = "/")
+      )
+    )
+  }
+
+  lines <- character()
+  if (length(header) > 0L) {
+    lines <- c(lines, vapply(header, dagri_mermaid_clean_header, character(1)))
+  }
+  lines <- c(lines, sprintf("flowchart %s", direction))
+  if (length(class_defs) > 0L) {
+    lines <- c(
+      lines,
+      sprintf("  %s", vapply(class_defs, dagri_mermaid_sanitize, character(1)))
+    )
+  }
+
+  # Gates grouped by edge id, in graph insertion order. Pending gates are
+  # always collected; resolved gates only when include_resolved_gates is on.
+  gates_by_edge <- list()
+  for (gate in graph$gates) {
+    if (
+      identical(gate$status, "pending") ||
+        (include_resolved_gates && identical(gate$status, "resolved"))
+    ) {
+      gates_by_edge[[gate$edge_id]] <- c(gates_by_edge[[gate$edge_id]], list(gate))
+    }
+  }
+
+  for (node_id in names(graph$nodes)) {
+    node <- graph$nodes[[node_id]]
+    label_raw <- node_label(node)
+    label <- dagri_mermaid_sanitize(label_raw)
+    lines <- c(lines, sprintf("  %s[\"%s\"]", node_id, label))
+
+    klass <- node_class(node)
+    if (is.character(klass) && length(klass) == 1L && !is.na(klass) && nzchar(klass)) {
+      lines <- c(lines, sprintf("  class %s %s", node_id, klass))
+    }
+  }
+
+  for (edge_id in names(graph$edges)) {
+    edge <- graph$edges[[edge_id]]
+    included <- gates_by_edge[[edge_id]]
+    if (length(included) == 0L) {
+      lines <- c(lines, sprintf("  %s --> %s", edge$from, edge$to))
+      next
+    }
+    has_resolved <- any(
+      vapply(included, function(gate) identical(gate$status, "resolved"), logical(1))
+    )
+    if (is.null(gate_label) && !has_resolved) {
+      # Historical default: all pending gate ids under one `gate:` prefix,
+      # sanitized as a single string. Kept verbatim for byte-compatibility.
+      ids <- vapply(included, function(gate) gate$id, character(1))
+      annotation <- dagri_mermaid_sanitize(sprintf("gate: %s", paste(ids, collapse = ", ")))
+    } else {
+      segments <- vapply(
+        included,
+        function(gate) {
+          dagri_mermaid_gate_segment(gate, edge, gate_label, include_resolved_gates)
+        },
+        character(1)
+      )
+      annotation <- if (is.null(gate_label)) {
+        paste0("gate: ", paste(segments, collapse = ", "))
+      } else {
+        paste(segments, collapse = ", ")
+      }
+    }
+    lines <- c(lines, sprintf("  %s -- \"%s\" --> %s", edge$from, annotation, edge$to))
+  }
+
+  paste0(paste(lines, collapse = "\n"), "\n")
+}
