@@ -68,11 +68,68 @@ dagri_validate_graph <- function(graph) {
     )
   }
 
-  # Referential integrity (edge -> node). The editing API prevents
-  # dangling edges, but graphs deserialized from JSON bypass it, so this guards
-  # the same threat model as the cycle check in dagri_topo_order().
+  # Referential integrity (edge -> node, gate -> edge). The editing API
+  # prevents dangling references, but graphs deserialized from JSON bypass
+  # it, so this guards the same threat model as the cycle check in
+  # dagri_topo_order(). Every public call runs this, so the common case is
+  # checked in one vectorised pass; anything unusual falls through to the
+  # per-record loops, which name the first offending record.
   node_ids <- names(graph$nodes)
-  for (e in graph$edges) {
+  if (!dagri_edges_look_valid(graph$edges, node_ids)) {
+    dagri_validate_edge_records(graph$edges, node_ids)
+  }
+  edge_ids <- names(graph$edges)
+  if (!dagri_gates_look_valid(graph$gates, edge_ids)) {
+    dagri_validate_gate_records(graph$gates, edge_ids)
+  }
+
+  invisible(graph)
+}
+
+# Pull one field from every record as a character vector, or NULL when any
+# record lacks it or holds anything but a single string. `.subset2()` matches
+# the field name exactly; a record that only has the field under a longer
+# name (which `$` would partially match) yields NULL here, so the caller
+# falls back to the per-record loop and keeps its exact semantics.
+dagri_record_strings <- function(records, field) {
+  if (!all(vapply(records, is.list, logical(1)))) {
+    return(NULL)
+  }
+  tryCatch(
+    vapply(records, .subset2, character(1), field, USE.NAMES = FALSE),
+    error = function(e) NULL
+  )
+}
+
+# TRUE when every edge is a list with single-string `from`/`to` that name
+# existing nodes and differ from each other. FALSE means "look closer", not
+# "invalid": dagri_validate_edge_records() makes the decision then.
+dagri_edges_look_valid <- function(edges, node_ids) {
+  if (length(edges) == 0) {
+    return(TRUE)
+  }
+  from <- dagri_record_strings(edges, "from")
+  to <- dagri_record_strings(edges, "to")
+  if (is.null(from) || is.null(to) || anyNA(from) || anyNA(to)) {
+    return(FALSE)
+  }
+  !anyNA(match(from, node_ids)) && !anyNA(match(to, node_ids)) && !any(from == to)
+}
+
+# TRUE when every gate is a list with a single-string `edge_id` naming an
+# existing edge. FALSE hands over to dagri_validate_gate_records().
+dagri_gates_look_valid <- function(gates, edge_ids) {
+  if (length(gates) == 0) {
+    return(TRUE)
+  }
+  gate_edges <- dagri_record_strings(gates, "edge_id")
+  !is.null(gate_edges) && !anyNA(gate_edges) && !anyNA(match(gate_edges, edge_ids))
+}
+
+# Per-edge structural checks, in storage order, so the first offending edge
+# is the one reported.
+dagri_validate_edge_records <- function(edges, node_ids) {
+  for (e in edges) {
     if (!is.list(e) || is.null(e$from) || is.null(e$to)) {
       abort_dagri(
         "dagri_error_invalid_argument",
@@ -93,10 +150,12 @@ dagri_validate_graph <- function(graph) {
     }
     dagri_validate_not_self_loop(e)
   }
+  invisible(edges)
+}
 
-  # Referential integrity (gate -> edge).
-  edge_ids <- names(graph$edges)
-  for (g in graph$gates) {
+# Per-gate structural checks, in storage order.
+dagri_validate_gate_records <- function(gates, edge_ids) {
+  for (g in gates) {
     if (!is.list(g) || is.null(g$edge_id)) {
       abort_dagri(
         "dagri_error_invalid_argument",
@@ -111,8 +170,7 @@ dagri_validate_graph <- function(graph) {
       )
     }
   }
-
-  invisible(graph)
+  invisible(gates)
 }
 
 #' Refuse an edge from a node to itself
