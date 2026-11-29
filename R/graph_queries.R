@@ -100,35 +100,6 @@ dagri_downstream <- function(graph, node_id) {
   unique(vapply(down_edges, function(e) e$to, character(1)))
 }
 
-#' Depth-first traversal over a dagriculture graph
-#'
-#' Internal helper. Callers must validate the graph and pass a pre-built
-#' adjacency `index`. Neighbors are read from `index` instead of scanning the
-#' edge list.
-#'
-#' @param start Starting node ID.
-#' @param direction One of `"forward"` (downstream, via `index$forward`) or
-#'   `"reverse"` (upstream, via `index$reverse`).
-#' @param index Adjacency index from [dagri_adjacency()].
-#' @return Character vector of visited node ids (excluding `start`).
-#' @keywords internal
-dagri_dfs <- function(start, direction = c("forward", "reverse"), index) {
-  direction <- match.arg(direction)
-  neighbors <- if (direction == "forward") index$forward else index$reverse
-
-  visited <- character(0)
-  stack <- neighbors[[start]]
-  while (length(stack) > 0) {
-    curr <- stack[1]
-    stack <- stack[-1]
-    if (!curr %in% visited) {
-      visited <- c(visited, curr)
-      stack <- c(stack, neighbors[[curr]])
-    }
-  }
-  visited
-}
-
 #' Get all ancestors
 #'
 #' Returns all node ids reachable from `node_id` by following edges upstream.

@@ -11,7 +11,7 @@ dagri_pending_gates(graph, targets = NULL, index = NULL)
 
 \item{targets}{Optional target nodes.}
 
-\item{index}{Optional pre-built adjacency index from \code{\link[=dagri_adjacency]{dagri_adjacency()}}.}
+\item{index}{Optional pre-built integer index from \code{\link[=dagri_index]{dagri_index()}}.}
 }
 \description{
 Get pending gates

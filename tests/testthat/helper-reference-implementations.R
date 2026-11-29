@@ -326,3 +326,163 @@ ref_topo_order <- function(graph, subset = NULL) {
   }
   order
 }
+
+# --- Reference: state derivation and planning (the original loops) -------
+
+ref_recompute_state <- function(graph) {
+  index <- ref_adjacency(graph)
+  for (n_id in ref_topo_order(graph)) {
+    up_edges <- graph$edges[index$reverse_edges[[n_id]]]
+    is_upstream_blocked <- FALSE
+    for (e in up_edges) {
+      if (graph$nodes[[e$from]]$state != "ready") {
+        is_upstream_blocked <- TRUE
+        break
+      }
+    }
+    if (is_upstream_blocked) {
+      graph$nodes[[n_id]]$state <- "blocked"
+      graph$nodes[[n_id]]$block_reason <- "upstream_blocked"
+      next
+    }
+    pending <- unlist(
+      lapply(index$reverse_edges[[n_id]], function(eid) index$pending_gate_ids_by_edge[[eid]])
+    )
+    if (length(pending) > 0) {
+      graph$nodes[[n_id]]$state <- "blocked"
+      graph$nodes[[n_id]]$block_reason <- "gate"
+      next
+    }
+    graph$nodes[[n_id]]$state <- "ready"
+    graph$nodes[[n_id]]$block_reason <- "none"
+  }
+  graph
+}
+
+ref_target_closure <- function(graph, targets = NULL) {
+  if (is.null(targets)) {
+    return(names(graph$nodes))
+  }
+  index <- ref_adjacency(graph)
+  all_targets <- character(0)
+  for (target in unique(targets)) {
+    all_targets <- unique(c(all_targets, target, ref_dfs(target, index$reverse)))
+  }
+  all_targets
+}
+
+ref_terminal <- function(graph, targets = NULL) {
+  index <- ref_adjacency(graph)
+  scoped <- ref_target_closure(graph, targets)
+  terminal <- character(0)
+  for (node_id in scoped) {
+    if (length(intersect(index$forward[[node_id]], scoped)) == 0) {
+      terminal <- c(terminal, node_id)
+    }
+  }
+  unique(terminal)
+}
+
+ref_pending_gates <- function(graph, scoped) {
+  if (length(scoped) == 0 || length(graph$gates) == 0) {
+    return(character(0))
+  }
+  pending <- character(0)
+  for (gate in graph$gates) {
+    if (gate$status != "pending") {
+      next
+    }
+    if (graph$edges[[gate$edge_id]]$to %in% scoped) {
+      pending <- c(pending, gate$id)
+    }
+  }
+  pending
+}
+
+ref_external_blocked <- function(graph, targets, topo_order, external_holds) {
+  empty <- stats::setNames(list(), character(0))
+  if (length(targets) == 0) {
+    return(empty)
+  }
+  index <- ref_adjacency(graph)
+  holds_in_scope <- external_holds[intersect(names(external_holds), targets)]
+  if (length(holds_in_scope) == 0) {
+    return(empty)
+  }
+  topo_rank <- stats::setNames(seq_along(topo_order), topo_order)
+  external_blocked <- empty
+  for (node_id in topo_order) {
+    if (node_id %in% names(holds_in_scope)) {
+      external_blocked[[node_id]] <- holds_in_scope[[node_id]]
+      next
+    }
+    upstream_blockers <- intersect(index$reverse[[node_id]], names(external_blocked))
+    if (length(upstream_blockers) == 0) {
+      next
+    }
+    inherited_from <- upstream_blockers[[which.min(topo_rank[upstream_blockers])]]
+    external_blocked[[node_id]] <- external_blocked[[inherited_from]]
+  }
+  if (length(external_blocked) == 0) empty else external_blocked
+}
+
+ref_node_status <- function(graph, topo_order, external_blocked) {
+  index <- ref_adjacency(graph)
+  node_status <- stats::setNames(list(), character(0))
+  for (node_id in topo_order) {
+    node <- graph$nodes[[node_id]]
+    upstream_ids <- index$reverse[[node_id]]
+    upstream_not_ready <- vapply(
+      upstream_ids,
+      function(up_id) graph$nodes[[up_id]]$state != "ready",
+      logical(1)
+    )
+    is_held <- node_id %in% names(external_blocked)
+    pending <- unlist(
+      lapply(index$reverse_edges[[node_id]], function(eid) index$pending_gate_ids_by_edge[[eid]]),
+      use.names = FALSE
+    ) %||% character(0)
+    node_status[[node_id]] <- list(
+      state = node$state,
+      block_reason = node$block_reason,
+      pending_gates = pending,
+      external_hold = if (is_held) external_blocked[[node_id]] else NULL,
+      upstream_blockers = upstream_ids[upstream_not_ready],
+      eligible = node$state == "ready"
+    )
+  }
+  node_status
+}
+
+ref_plan <- function(graph, targets = NULL, external_holds = list()) {
+  graph <- ref_recompute_state(graph)
+  targets <- ref_target_closure(graph, targets)
+  topo <- ref_topo_order(graph, subset = targets)
+  eligible <- names(graph$nodes)[vapply(graph$nodes, function(n) n$state == "ready", logical(1))]
+  blocked_nodes <- Filter(function(n) n$state == "blocked", graph$nodes)
+  all_blocked <- lapply(blocked_nodes, function(n) n$block_reason)
+  if (length(all_blocked) == 0) {
+    all_blocked <- stats::setNames(list(), character(0))
+  }
+  blocked_list <- all_blocked[intersect(targets, names(all_blocked))]
+  if (length(blocked_list) == 0) {
+    blocked_list <- stats::setNames(list(), character(0))
+  }
+  if (length(external_holds) == 0) {
+    external_holds <- stats::setNames(list(), character(0))
+  }
+  external_blocked <- ref_external_blocked(graph, targets, topo, external_holds)
+  structure(
+    list(
+      targets = targets,
+      topo_order = topo,
+      eligible = intersect(targets, eligible),
+      blocked = blocked_list,
+      external_blocked = external_blocked,
+      terminal = ref_terminal(graph, targets),
+      pending_gates = ref_pending_gates(graph, targets),
+      node_status = ref_node_status(graph, topo, external_blocked)
+    ),
+    class = c("dagri_plan", "list")
+  )
+}

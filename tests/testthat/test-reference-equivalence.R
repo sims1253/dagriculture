@@ -117,3 +117,48 @@ describe("dagri_topo_order() matches the original Kahn loop", {
     }
   })
 })
+
+describe("state derivation and planning match the original loops", {
+  graphs <- c(ref_graph_batch(505, acyclic = TRUE), ref_graph_batch(506))
+
+  it("dagri_recompute_state() derives the same states, or the same cycle error", {
+    for (graph in graphs) {
+      expect_identical(
+        ref_outcome(dagri_recompute_state(graph)),
+        ref_outcome(ref_recompute_state(graph))
+      )
+    }
+  })
+
+  it("dagri_plan() returns the same plan for random targets and holds", {
+    set.seed(507)
+    for (graph in graphs) {
+      ids <- names(graph$nodes)
+      targets <- if (stats::runif(1) < 0.3) NULL else sample(ids, sample(1:length(ids), 1))
+      held <- sample(ids, sample(0:min(3, length(ids)), 1))
+      holds <- stats::setNames(as.list(sprintf("hold_%s", held)), held)
+      expect_identical(
+        ref_outcome(dagri_plan(graph, targets = targets, external_holds = holds)),
+        ref_outcome(ref_plan(graph, targets = targets, external_holds = holds))
+      )
+    }
+  })
+
+  it("dagri_terminal() and the target closure match on DAGs and cyclic graphs", {
+    set.seed(508)
+    for (graph in graphs) {
+      ids <- names(graph$nodes)
+      targets <- sample(ids, sample(1:length(ids), 1), replace = TRUE)
+      expect_identical(dagri_terminal(graph), ref_terminal(graph))
+      expect_identical(dagri_terminal(graph, targets), ref_terminal(graph, targets))
+      expect_identical(
+        dagri_target_closure(graph, targets),
+        ref_target_closure(graph, targets)
+      )
+      expect_identical(
+        dagri_pending_gates(graph, targets),
+        ref_pending_gates(graph, ref_target_closure(graph, targets))
+      )
+    }
+  })
+})

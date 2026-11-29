@@ -4,50 +4,57 @@
 #' @export
 dagri_recompute_state <- function(graph) {
   dagri_validate_graph(graph)
-  dagri_recompute_state_impl(graph, dagri_adjacency(graph))
+  dagri_recompute_state_impl(graph, dagri_index(graph))
 }
 
-#' Recompute graph state against a pre-built adjacency index
+#' Recompute graph state against a pre-built index
 #'
 #' Pure worker shared by [dagri_recompute_state()] and [dagri_plan()]. Returns a
-#' new graph value with `state`/`block_reason` rewritten in topological order.
+#' new graph value with `state`/`block_reason` rewritten in topological order:
+#' a node is blocked by `"upstream_blocked"` when the source of any incoming
+#' edge is not ready, otherwise by `"gate"` when any incoming edge carries a
+#' pending gate, and is ready otherwise.
 #'
 #' @param graph A \code{dagri_graph}.
-#' @param index Adjacency index from [dagri_adjacency()].
+#' @param index Integer index from [dagri_index()].
 #' @return A new \code{dagri_graph} value with derived node states.
 #' @keywords internal
 dagri_recompute_state_impl <- function(graph, index) {
-  topo <- dagri_topo_order_impl(graph, index = dagri_index(graph))
+  topo <- dagri_topo_positions(graph, index = index)
 
-  for (n_id in topo) {
-    up_edges <- graph$edges[index$reverse_edges[[n_id]]]
+  n <- length(index$node_ids)
+  inc_ptr <- index$inc$ptr
+  inc_items <- index$inc$items
+  edge_from <- index$edge_from
+  gated <- logical(n)
+  gated[index$edge_to[diff(index$pending$ptr) > 0L]] <- TRUE
 
-    is_upstream_blocked <- FALSE
-    for (e in up_edges) {
-      up_node_state <- graph$nodes[[e$from]]$state
-      if (up_node_state != "ready") {
-        is_upstream_blocked <- TRUE
+  # 1 = ready, 2 = gate, 3 = upstream_blocked
+  status <- integer(n)
+  for (u in topo) {
+    k <- inc_ptr[[u]]
+    last <- inc_ptr[[u + 1L]] - 1L
+    blocked <- FALSE
+    while (k <= last) {
+      if (status[[edge_from[[inc_items[[k]]]]]] != 1L) {
+        blocked <- TRUE
         break
       }
+      k <- k + 1L
     }
-
-    if (is_upstream_blocked) {
-      graph$nodes[[n_id]]$state <- "blocked"
-      graph$nodes[[n_id]]$block_reason <- "upstream_blocked"
-      next
-    }
-
-    pending_gates <- dagri_pending_gates_for_edges(index, index$reverse_edges[[n_id]])
-    if (length(pending_gates) > 0) {
-      graph$nodes[[n_id]]$state <- "blocked"
-      graph$nodes[[n_id]]$block_reason <- "gate"
-      next
-    }
-
-    graph$nodes[[n_id]]$state <- "ready"
-    graph$nodes[[n_id]]$block_reason <- "none"
+    status[[u]] <- if (blocked) 3L else if (gated[[u]]) 2L else 1L
   }
 
+  state <- c("ready", "blocked", "blocked")
+  reason <- c("none", "gate", "upstream_blocked")
+  nodes <- graph$nodes
+  for (u in topo) {
+    node <- nodes[[u]]
+    node$state <- state[[status[[u]]]]
+    node$block_reason <- reason[[status[[u]]]]
+    nodes[[u]] <- node
+  }
+  graph$nodes <- nodes
   graph
 }
 
@@ -61,7 +68,11 @@ dagri_recompute_state_impl <- function(graph, index) {
 #' @export
 dagri_eligible <- function(graph) {
   dagri_validate_graph(graph)
+  dagri_eligible_impl(graph)
+}
 
+# Ids of the nodes whose stored state is "ready".
+dagri_eligible_impl <- function(graph) {
   if (length(graph$nodes) == 0) {
     return(character(0))
   }
@@ -79,7 +90,11 @@ dagri_eligible <- function(graph) {
 #' @export
 dagri_blocked <- function(graph) {
   dagri_validate_graph(graph)
+  dagri_blocked_impl(graph)
+}
 
+# Blocked nodes mapped to their stored block reasons.
+dagri_blocked_impl <- function(graph) {
   blocked_nodes <- Filter(function(n) n$state == "blocked", graph$nodes)
   res <- lapply(blocked_nodes, function(n) n$block_reason)
   if (length(res) == 0) {
@@ -96,8 +111,8 @@ dagri_blocked <- function(graph) {
 dagri_terminal <- function(graph, targets = NULL) {
   dagri_validate_graph(graph)
 
-  index <- dagri_adjacency(graph)
-  scoped_targets <- dagri_target_closure(graph, targets, index = index)
+  index <- dagri_index(graph)
+  scoped_targets <- dagri_target_closure_impl(graph, targets, index)
   dagri_terminal_impl(scoped_targets, index)
 }
 
@@ -107,7 +122,7 @@ dagri_terminal <- function(graph, targets = NULL) {
 #' terminal when none of its downstream neighbors are inside `scoped_targets`.
 #'
 #' @param scoped_targets Character vector of node ids (a target closure).
-#' @param index Adjacency index from [dagri_adjacency()].
+#' @param index Integer index from [dagri_index()].
 #' @return Character vector of terminal node ids.
 #' @keywords internal
 dagri_terminal_impl <- function(scoped_targets, index) {
@@ -115,15 +130,15 @@ dagri_terminal_impl <- function(scoped_targets, index) {
     return(character(0))
   }
 
-  terminal_nodes <- character(0)
-  for (node_id in scoped_targets) {
-    down <- intersect(index$forward[[node_id]], scoped_targets)
-    if (length(down) == 0) {
-      terminal_nodes <- c(terminal_nodes, node_id)
-    }
-  }
+  n <- length(index$node_ids)
+  scope <- match(scoped_targets, index$node_ids)
+  in_scope <- logical(n)
+  in_scope[scope] <- TRUE
+  pair_from <- rep.int(seq_len(n), diff(index$succ$ptr))
+  has_down <- logical(n)
+  has_down[pair_from[in_scope[index$succ$items]]] <- TRUE
 
-  unique(terminal_nodes)
+  unique(scoped_targets[!has_down[scope]])
 }
 
 #' Create an empty named list
@@ -180,30 +195,30 @@ dagri_validate_node_ids <- function(graph, node_ids, arg = "node_ids") {
 #'
 #' @param graph A \code{dagri_graph}.
 #' @param targets Optional target nodes.
-#' @param index Optional pre-built adjacency index from [dagri_adjacency()].
+#' @param index Optional pre-built integer index from [dagri_index()].
 #' @keywords internal
 dagri_target_closure <- function(graph, targets = NULL, index = NULL) {
   dagri_validate_graph(graph)
+  dagri_target_closure_impl(graph, targets, index %||% dagri_index(graph))
+}
 
+# The target closure against a pre-built integer index: each target that is
+# not already included, followed by its not-yet-included ancestors in
+# breadth-first order.
+dagri_target_closure_impl <- function(graph, targets, index) {
   if (is.null(targets)) {
     return(names(graph$nodes))
   }
 
   targets <- dagri_validate_node_ids(graph, targets, arg = "targets")
-  if (is.null(index)) {
-    index <- dagri_adjacency(graph)
-  }
-
-  all_targets <- character(0)
-  for (target in targets) {
-    all_targets <- unique(c(
-      all_targets,
-      target,
-      dagri_dfs(target, direction = "reverse", index)
-    ))
-  }
-
-  all_targets
+  node_ids <- index$node_ids
+  reached <- dagri_reach(
+    index$pred,
+    match(targets, node_ids),
+    length(node_ids),
+    include_starts = TRUE
+  )
+  node_ids[reached]
 }
 
 #' Validate external holds
@@ -269,7 +284,7 @@ dagri_validate_external_holds <- function(graph, external_holds) {
 #' @param targets Target node IDs.
 #' @param topo_order Topological ordering of nodes.
 #' @param external_holds Named list mapping node IDs to hold reasons.
-#' @param index Optional pre-built adjacency index from [dagri_adjacency()].
+#' @param index Optional pre-built integer index from [dagri_index()].
 #' @return Named list of externally blocked nodes and their reasons.
 #' @keywords internal
 dagri_external_blocked <- function(graph, targets, topo_order, external_holds, index = NULL) {
@@ -277,105 +292,91 @@ dagri_external_blocked <- function(graph, targets, topo_order, external_holds, i
     return(dagri_empty_named_list())
   }
 
-  if (is.null(index)) {
-    index <- dagri_adjacency(graph)
-  }
-
   holds_in_scope <- external_holds[intersect(names(external_holds), targets)]
   if (length(holds_in_scope) == 0) {
     return(dagri_empty_named_list())
   }
 
-  topo_rank <- stats::setNames(seq_along(topo_order), topo_order)
-  external_blocked <- dagri_empty_named_list()
+  if (is.null(index)) {
+    index <- dagri_index(graph)
+  }
+  node_ids <- index$node_ids
+  n <- length(node_ids)
+  topo <- match(topo_order, node_ids)
+  rank <- integer(n)
+  rank[topo] <- seq_along(topo)
 
-  for (node_id in topo_order) {
-    if (node_id %in% names(holds_in_scope)) {
-      external_blocked[[node_id]] <- holds_in_scope[[node_id]]
+  # source[[u]]: the held node whose reason node `u` carries, 0 when none.
+  hold_at <- match(names(holds_in_scope), node_ids)
+  held <- logical(n)
+  held[hold_at] <- TRUE
+  source <- integer(n)
+  pred_ptr <- index$pred$ptr
+  pred_items <- index$pred$items
+  for (u in topo) {
+    if (held[[u]]) {
+      source[[u]] <- u
       next
     }
-
-    upstream_blockers <- intersect(index$reverse[[node_id]], names(external_blocked))
-    if (length(upstream_blockers) == 0) {
-      next
+    # The blocked upstream neighbour that comes first in topological order.
+    best <- 0L
+    k <- pred_ptr[[u]]
+    last <- pred_ptr[[u + 1L]] - 1L
+    while (k <= last) {
+      p <- pred_items[[k]]
+      if (source[[p]] != 0L && (best == 0L || rank[[p]] < rank[[best]])) {
+        best <- p
+      }
+      k <- k + 1L
     }
-
-    inherited_from <- upstream_blockers[[which.min(topo_rank[upstream_blockers])]]
-    external_blocked[[node_id]] <- external_blocked[[inherited_from]]
+    if (best != 0L) {
+      source[[u]] <- source[[best]]
+    }
   }
 
-  if (length(external_blocked) == 0) {
+  blocked <- topo[source[topo] != 0L]
+  if (length(blocked) == 0) {
     return(dagri_empty_named_list())
   }
-
-  external_blocked
+  reasons <- vector("list", n)
+  reasons[hold_at] <- holds_in_scope
+  stats::setNames(reasons[source[blocked]], node_ids[blocked])
 }
 
 #' Get pending gates
 #'
 #' @param graph A \code{dagri_graph}.
 #' @param targets Optional target nodes.
-#' @param index Optional pre-built adjacency index from [dagri_adjacency()].
+#' @param index Optional pre-built integer index from [dagri_index()].
 #' @keywords internal
 dagri_pending_gates <- function(graph, targets = NULL, index = NULL) {
   dagri_validate_graph(graph)
 
   if (is.null(index)) {
-    index <- dagri_adjacency(graph)
+    index <- dagri_index(graph)
   }
+  scoped_targets <- dagri_target_closure_impl(graph, targets, index)
+  dagri_pending_gates_impl(graph, scoped_targets, index)
+}
 
-  scoped_targets <- dagri_target_closure(graph, targets, index = index)
+# Ids of the pending gates whose edge points into `scoped_targets`, in gate
+# insertion order.
+dagri_pending_gates_impl <- function(graph, scoped_targets, index) {
   if (length(scoped_targets) == 0 || length(graph$gates) == 0) {
     return(character(0))
   }
 
-  pending_gates <- character(0)
-  for (gate in graph$gates) {
-    if (gate$status != "pending") {
-      next
-    }
+  in_scope <- logical(length(index$node_ids))
+  in_scope[match(scoped_targets, index$node_ids)] <- TRUE
 
-    edge <- graph$edges[[gate$edge_id]]
-    if (is.null(edge)) {
-      abort_dagri(
-        "dagri_error_not_found",
-        sprintf("Missing edge: %s.", gate$edge_id),
-        details = list(edge_id = gate$edge_id)
-      )
-    }
-
-    if (edge$to %in% scoped_targets) {
-      pending_gates <- c(pending_gates, gate$id)
-    }
-  }
-
-  pending_gates
-}
-
-#' Collect pending gate ids on a set of edges
-#'
-#' Pure worker shared by [dagri_node_status_impl()] and
-#' [dagri_recompute_state_impl()]: returns the ids of gates with status
-#' "pending" attached to `edge_ids`, in deterministic order — `edge_ids` order
-#' first (incoming-edge insertion order), then gate insertion order within each
-#' edge. Reads the prebuilt `pending_gate_ids_by_edge` map from the adjacency
-#' index instead of rescanning `graph$gates` per edge.
-#'
-#' @param index Adjacency index from [dagri_adjacency()].
-#' @param edge_ids Character vector of edge ids in insertion order.
-#' @return Unnamed character vector of gate ids; `character(0)` when none are
-#'   pending.
-#' @keywords internal
-dagri_pending_gates_for_edges <- function(index, edge_ids) {
-  if (length(edge_ids) == 0) {
-    return(character(0))
-  }
-
-  unlist(
-    lapply(edge_ids, function(eid) index$pending_gate_ids_by_edge[[eid]]),
-    use.names = FALSE
-  ) %||%
-    character(0)
+  gates <- graph$gates
+  pending <- vapply(gates, function(gate) identical(gate$status, "pending"), logical(1))
+  gate_edge <- match(
+    vapply(gates, function(gate) as.character(gate$edge_id), character(1), USE.NAMES = FALSE),
+    index$edge_ids
+  )
+  keep <- pending & in_scope[index$edge_to[gate_edge]]
+  unlist(lapply(gates[keep], function(gate) gate$id), use.names = FALSE) %||% character(0)
 }
 
 #' Build the per-node status view for a plan
@@ -400,38 +401,37 @@ dagri_pending_gates_for_edges <- function(index, edge_ids) {
 #' @param topo_order Character vector of node ids in topological order (the
 #'   plan's target closure).
 #' @param external_blocked Named list from [dagri_external_blocked()].
-#' @param index Adjacency index from [dagri_adjacency()].
+#' @param index Integer index from [dagri_index()].
 #' @return A named list keyed by node id, in `topo_order` order; each entry is
 #'   a named list with `state`, `block_reason`, `pending_gates`,
 #'   `external_hold`, `upstream_blockers`, and `eligible`.
 #' @keywords internal
 dagri_node_status_impl <- function(graph, topo_order, external_blocked, index) {
-  node_status <- dagri_empty_named_list()
-
-  for (node_id in topo_order) {
-    node <- graph$nodes[[node_id]]
-
-    upstream_ids <- index$reverse[[node_id]]
-    upstream_not_ready <- vapply(
-      upstream_ids,
-      function(up_id) graph$nodes[[up_id]]$state != "ready",
-      logical(1)
-    )
-
-    is_held <- node_id %in% names(external_blocked)
-    hold_reason <- if (is_held) external_blocked[[node_id]] else NULL
-
-    node_status[[node_id]] <- list(
-      state = node$state,
-      block_reason = node$block_reason,
-      pending_gates = dagri_pending_gates_for_edges(index, index$reverse_edges[[node_id]]),
-      external_hold = hold_reason,
-      upstream_blockers = upstream_ids[upstream_not_ready],
-      eligible = node$state == "ready"
-    )
+  if (length(topo_order) == 0) {
+    return(dagri_empty_named_list())
   }
 
-  node_status
+  nodes <- graph$nodes
+  node_ids <- index$node_ids
+  gate_ids <- index$gate_ids
+  not_ready <- vapply(nodes, function(node) node$state != "ready", logical(1), USE.NAMES = FALSE)
+  positions <- match(topo_order, node_ids)
+  hold_at <- match(topo_order, names(external_blocked))
+
+  entries <- lapply(seq_along(topo_order), function(i) {
+    u <- positions[[i]]
+    node <- nodes[[u]]
+    upstream <- dagri_csr_row(index$pred, u)
+    list(
+      state = node$state,
+      block_reason = node$block_reason,
+      pending_gates = gate_ids[dagri_csr_rows(index$pending, dagri_csr_row(index$inc, u))],
+      external_hold = if (is.na(hold_at[[i]])) NULL else external_blocked[[hold_at[[i]]]],
+      upstream_blockers = node_ids[upstream[not_ready[upstream]]],
+      eligible = node$state == "ready"
+    )
+  })
+  stats::setNames(entries, topo_order)
 }
 
 #' Create a structural plan
@@ -505,15 +505,16 @@ dagri_plan <- function(graph, targets = NULL, external_holds = list()) {
 
   external_holds <- dagri_validate_external_holds(graph, external_holds)
 
-  index <- dagri_adjacency(graph)
+  # One index serves every step: recomputing state changes node records only.
+  index <- dagri_index(graph)
   graph <- dagri_recompute_state_impl(graph, index)
-  targets <- dagri_target_closure(graph, targets, index = index)
+  targets <- dagri_target_closure_impl(graph, targets, index)
 
-  topo <- dagri_topo_order_impl(graph, subset = targets, index = dagri_index(graph))
+  topo <- dagri_topo_order_impl(graph, subset = targets, index = index)
 
-  eligible_nodes <- intersect(targets, dagri_eligible(graph))
+  eligible_nodes <- intersect(targets, dagri_eligible_impl(graph))
 
-  all_blocked <- dagri_blocked(graph)
+  all_blocked <- dagri_blocked_impl(graph)
   blocked_list <- all_blocked[intersect(targets, names(all_blocked))]
   if (length(blocked_list) == 0) {
     blocked_list <- dagri_empty_named_list()
@@ -529,7 +530,7 @@ dagri_plan <- function(graph, targets = NULL, external_holds = list()) {
       blocked = blocked_list,
       external_blocked = external_blocked,
       terminal = dagri_terminal_impl(targets, index),
-      pending_gates = dagri_pending_gates(graph, targets = targets, index = index),
+      pending_gates = dagri_pending_gates_impl(graph, targets, index),
       node_status = dagri_node_status_impl(graph, topo, external_blocked, index)
     ),
     class = c("dagri_plan", "list")

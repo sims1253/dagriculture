@@ -21,7 +21,7 @@ dagri_external_blocked(
 
 \item{external_holds}{Named list mapping node IDs to hold reasons.}
 
-\item{index}{Optional pre-built adjacency index from \code{\link[=dagri_adjacency]{dagri_adjacency()}}.}
+\item{index}{Optional pre-built integer index from \code{\link[=dagri_index]{dagri_index()}}.}
 }
 \value{
 Named list of externally blocked nodes and their reasons.
