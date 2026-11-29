@@ -8,9 +8,9 @@
 # memory allocated per call, for one run or side by side for two. For every
 # (operation, shape) it prints the growth exponent: the slope of log(time)
 # against log(V) between the two largest sizes that both finished, so 1 means
-# linear and 2 quadratic. Every shape except `dense` has E proportional to V,
-# so the exponent reads the same against V + E; `dense` has E = 25 V once
-# V > 25.
+# linear and 2 quadratic. Every shape has E proportional to V (`dense` has
+# 25 edges per node once it has more than 25 nodes), so the exponent reads
+# the same against V + E.
 
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) < 1 || length(args) > 2) {
@@ -44,18 +44,18 @@ fmt_mem <- function(x) {
 }
 
 # Slope of log(y) on log(V) between the two largest sizes with values.
-growth <- function(V, y, status) {
+growth <- function(v, y, status) {
   ok <- status == "ok" & !is.na(y) & y > 0
-  V <- V[ok]
+  v <- v[ok]
   y <- y[ok]
-  if (length(V) < 2) {
+  if (length(v) < 2) {
     return(NA_real_)
   }
-  o <- order(V)
-  V <- V[o]
+  o <- order(v)
+  v <- v[o]
   y <- y[o]
-  k <- length(V)
-  log(y[k] / y[k - 1]) / log(V[k] / V[k - 1])
+  k <- length(v)
+  log(y[k] / y[k - 1]) / log(v[k] / v[k - 1])
 }
 
 fmt_growth <- function(x) ifelse(is.na(x), "-", sprintf("%.2f", x))
@@ -87,7 +87,10 @@ for (op in ops) {
   }
 }
 
-cat("\nGrowth exponent of time (and of allocated memory) in V between the two largest finished sizes\n\n")
+cat(paste0(
+  "\nGrowth exponent of time (and of allocated memory) in V ",
+  "between the two largest finished sizes\n\n"
+))
 cat("| operation | shape |")
 for (l in labels) cat(sprintf(" time %s | mem %s |", l, l))
 cat("\n|---|---|")

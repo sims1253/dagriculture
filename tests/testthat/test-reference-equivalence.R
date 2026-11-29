@@ -134,7 +134,7 @@ describe("state derivation and planning match the original loops", {
     set.seed(507)
     for (graph in graphs) {
       ids <- names(graph$nodes)
-      targets <- if (stats::runif(1) < 0.3) NULL else sample(ids, sample(1:length(ids), 1))
+      targets <- if (stats::runif(1) < 0.3) NULL else sample(ids, sample(seq_along(ids), 1))
       held <- sample(ids, sample(0:min(3, length(ids)), 1))
       holds <- stats::setNames(as.list(sprintf("hold_%s", held)), held)
       expect_identical(
@@ -148,7 +148,7 @@ describe("state derivation and planning match the original loops", {
     set.seed(508)
     for (graph in graphs) {
       ids <- names(graph$nodes)
-      targets <- sample(ids, sample(1:length(ids), 1), replace = TRUE)
+      targets <- sample(ids, sample(seq_along(ids), 1), replace = TRUE)
       expect_identical(dagri_terminal(graph), ref_terminal(graph))
       expect_identical(dagri_terminal(graph, targets), ref_terminal(graph, targets))
       expect_identical(

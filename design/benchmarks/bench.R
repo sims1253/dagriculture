@@ -3,7 +3,8 @@
 # Usage (from the package root):
 #
 #   R_LIBS=<lib with bench> Rscript design/benchmarks/bench.R \
-#     --lib=<library holding an installed dagriculture> [--out=bench.csv] [--sizes=100,1000,10000,100000] \
+#     --lib=<library holding an installed dagriculture> [--out=bench.csv] \
+#     [--sizes=100,1000,10000,100000] \
 #     [--shapes=chain,fan,layered,dense,parallel] [--ops=<regex>] \
 #     [--budget=5] [--loop-sizes=100,300,1000,3000]
 #
@@ -117,7 +118,7 @@ assemble_graph <- function(n, from, to) {
 }
 
 # Shapes, all acyclic:
-# - chain: n1 -> n2 -> ... -> nV                         (E = V - 1)
+# - chain: a path through all V nodes                    (E = V - 1)
 # - fan: n1 -> every other node                          (E = V - 1)
 # - layered: sqrt(V) layers; each node has 3 random parents in the layer
 #   above                                                 (E ~ 3V)

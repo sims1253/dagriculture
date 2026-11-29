@@ -205,7 +205,9 @@ ref_damage_graph <- function(graph) {
       graph$edges[[eid]]$from <- NULL
     },
     factor_from = graph$edges[[eid]]$from <- factor(graph$edges[[eid]]$from),
-    dangling_gate = graph$gates[["q_bad"]] <- list(id = "q_bad", edge_id = "ghost", status = "pending"),
+    dangling_gate = graph$gates[["q_bad"]] <- list(
+      id = "q_bad", edge_id = "ghost", status = "pending"
+    ),
     malformed_gate = graph$gates[["q_bad"]] <- list(id = "q_bad", status = "pending"),
     na_gate = graph$gates[["q_bad"]] <- list(id = "q_bad", edge_id = NA_character_),
     vector_gate = graph$gates[["q_bad"]] <- list(id = "q_bad", edge_id = c(eid, eid)),
