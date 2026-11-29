@@ -272,3 +272,57 @@ ref_graph_batch <- function(seed, count = 60, acyclic = NA) {
     ref_random_graph(n, m = sample(0:(2 * n + 2), 1), acyclic = is_acyclic)
   })
 }
+
+# --- Reference: topological order and the cycle report (the original) ----
+
+ref_topo_order <- function(graph, subset = NULL) {
+  index <- ref_adjacency(graph)
+  nodes_to_consider <- if (is.null(subset)) names(graph$nodes) else unique(subset)
+  if (length(nodes_to_consider) == 0) {
+    return(character(0))
+  }
+  in_degree <- stats::setNames(integer(length(nodes_to_consider)), nodes_to_consider)
+  for (nid in nodes_to_consider) {
+    in_degree[nid] <- sum(index$reverse[[nid]] %in% nodes_to_consider)
+  }
+  queue <- names(in_degree)[in_degree == 0]
+  order <- character(0)
+  while (length(queue) > 0) {
+    u <- queue[1]
+    queue <- queue[-1]
+    order <- c(order, u)
+    for (v in index$forward[[u]]) {
+      if (v %in% nodes_to_consider) {
+        in_degree[v] <- in_degree[v] - 1L
+        if (in_degree[v] == 0) {
+          queue <- c(queue, v)
+        }
+      }
+    }
+  }
+  stuck <- setdiff(nodes_to_consider, order)
+  if (length(stuck) > 0) {
+    reaches_itself <- function(start) {
+      seen <- character(0)
+      frontier <- intersect(index$forward[[start]], stuck)
+      while (length(frontier) > 0) {
+        if (start %in% frontier) {
+          return(TRUE)
+        }
+        seen <- union(seen, frontier)
+        frontier <- setdiff(intersect(unlist(index$forward[frontier]), stuck), seen)
+      }
+      FALSE
+    }
+    cycle_nodes <- stuck[vapply(stuck, reaches_itself, logical(1))]
+    abort_dagri(
+      "dagri_error_cycle",
+      sprintf(
+        "Graph contains a cycle involving nodes: %s.",
+        paste(cycle_nodes, collapse = ", ")
+      ),
+      details = list(cycle_nodes = cycle_nodes)
+    )
+  }
+  order
+}

@@ -12,13 +12,19 @@ dagri_topo_order_impl(graph, subset = NULL, index)
 \item{subset}{Optional subset of nodes; validated via
 \code{\link[=dagri_validate_node_ids]{dagri_validate_node_ids()}} when non-NULL.}
 
-\item{index}{Adjacency index from \code{\link[=dagri_adjacency]{dagri_adjacency()}}.}
+\item{index}{Integer index from \code{\link[=dagri_index]{dagri_index()}}.}
 }
 \value{
 Character vector of node ids in topological order.
 }
 \description{
 Pure worker shared by \code{\link[=dagri_topo_order]{dagri_topo_order()}} and the planning/state internals.
-Callers must validate the graph and build (or pass) the adjacency \code{index}.
+Callers must validate the graph and build (or pass) the integer \code{index}.
+}
+\details{
+Kahn's algorithm over integer node positions: a node enters the queue when
+the last of its distinct in-scope predecessors has been emitted, and the
+queue is first in, first out, so the order is the one the original
+string-keyed implementation produced.
 }
 \keyword{internal}

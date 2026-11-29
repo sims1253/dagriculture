@@ -7,12 +7,12 @@
 dagri_nodes_on_cycle(stuck, index)
 }
 \arguments{
-\item{stuck}{Character vector of node ids Kahn's algorithm did not emit.}
+\item{stuck}{Integer positions of the nodes Kahn's algorithm did not emit.}
 
-\item{index}{Adjacency index from \code{\link[=dagri_adjacency]{dagri_adjacency()}}.}
+\item{index}{Integer index from \code{\link[=dagri_index]{dagri_index()}}.}
 }
 \value{
-The ids in \code{stuck} that can reach themselves, in \code{stuck} order.
+The positions in \code{stuck} that can reach themselves, in \code{stuck} order.
 }
 \description{
 Internal helper for the cycle error in \code{\link[=dagri_topo_order_impl]{dagri_topo_order_impl()}}. The nodes
@@ -20,5 +20,12 @@ Kahn's algorithm cannot emit include every in-scope cycle and also the nodes
 downstream of one, which are on no cycle. A node is on a cycle exactly when
 it can reach itself; every in-scope cycle lies inside \code{stuck}, so the search
 stays inside \code{stuck}. Runs only when a cycle has already been found.
+}
+\details{
+A node reaches itself inside \code{stuck} exactly when its strongly connected
+component of the subgraph induced by \code{stuck} has more than one node, or
+it has an edge to itself. The components come from one pass of Tarjan's
+algorithm, written with explicit stacks so deep graphs cannot overflow
+R's call stack.
 }
 \keyword{internal}

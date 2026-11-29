@@ -17,7 +17,7 @@ dagri_recompute_state <- function(graph) {
 #' @return A new \code{dagri_graph} value with derived node states.
 #' @keywords internal
 dagri_recompute_state_impl <- function(graph, index) {
-  topo <- dagri_topo_order_impl(graph, index = index)
+  topo <- dagri_topo_order_impl(graph, index = dagri_index(graph))
 
   for (n_id in topo) {
     up_edges <- graph$edges[index$reverse_edges[[n_id]]]
@@ -509,7 +509,7 @@ dagri_plan <- function(graph, targets = NULL, external_holds = list()) {
   graph <- dagri_recompute_state_impl(graph, index)
   targets <- dagri_target_closure(graph, targets, index = index)
 
-  topo <- dagri_topo_order_impl(graph, subset = targets, index = index)
+  topo <- dagri_topo_order_impl(graph, subset = targets, index = dagri_index(graph))
 
   eligible_nodes <- intersect(targets, dagri_eligible(graph))
 

@@ -88,3 +88,32 @@ describe("dagri_add_edge() refuses exactly the edges that close a cycle", {
     }
   })
 })
+
+describe("dagri_topo_order() matches the original Kahn loop", {
+  it("returns the same order, or the same cycle error, on random graphs", {
+    graphs <- c(ref_graph_batch(404), ref_graph_batch(405, acyclic = FALSE))
+    for (graph in graphs) {
+      ids <- names(graph$nodes)
+      expect_identical(
+        ref_outcome(dagri_topo_order(graph)),
+        ref_outcome(ref_topo_order(graph))
+      )
+      subset <- sample(ids, sample(0:length(ids), 1))
+      expect_identical(
+        ref_outcome(dagri_topo_order(graph, subset = subset)),
+        ref_outcome(ref_topo_order(graph, subset = subset))
+      )
+    }
+  })
+
+  it("names only the nodes on a cycle, not those downstream of one", {
+    set.seed(406)
+    for (i in 1:40) {
+      graph <- ref_random_graph(sample(5:30, 1), sample(5:40, 1), acyclic = FALSE, parallel = 0.3)
+      expect_identical(
+        ref_outcome(dagri_topo_order(graph)),
+        ref_outcome(ref_topo_order(graph))
+      )
+    }
+  })
+})
