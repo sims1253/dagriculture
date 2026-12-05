@@ -18,13 +18,21 @@ dagri_nodes_on_cycle(stuck, index)
 
 - stuck:
 
-  Character vector of node ids Kahn's algorithm did not emit.
+  Integer positions of the nodes Kahn's algorithm did not emit.
 
 - index:
 
-  Adjacency index from
-  [`dagri_adjacency()`](https://sims1253.github.io/dagriculture/reference/dagri_adjacency.md).
+  Integer index from
+  [`dagri_index()`](https://sims1253.github.io/dagriculture/reference/dagri_index.md).
 
 ## Value
 
-The ids in `stuck` that can reach themselves, in `stuck` order.
+The positions in `stuck` that can reach themselves, in `stuck` order.
+
+## Details
+
+A node reaches itself inside `stuck` exactly when its strongly connected
+component of the subgraph induced by `stuck` has more than one node, or
+it has an edge to itself. The components come from one pass of Tarjan's
+algorithm, written with explicit stacks so deep graphs cannot overflow
+R's call stack.

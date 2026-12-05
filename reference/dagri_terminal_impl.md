@@ -21,8 +21,8 @@ dagri_terminal_impl(scoped_targets, index)
 
 - index:
 
-  Adjacency index from
-  [`dagri_adjacency()`](https://sims1253.github.io/dagriculture/reference/dagri_adjacency.md).
+  Integer index from
+  [`dagri_index()`](https://sims1253.github.io/dagriculture/reference/dagri_index.md).
 
 ## Value
 

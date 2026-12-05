@@ -1,8 +1,7 @@
-# Build the internal adjacency index for a graph
+# Build the internal adjacency maps for a graph
 
-Performs one pass over `graph$edges` and one over `graph$gates` and
-returns five named lists (each initialized to `character(0)` entries so
-no NULL-guarding is needed):
+Validates `graph` and returns its index as five named lists keyed by id,
+each entry initialised to `character(0)`:
 
 ## Usage
 
@@ -39,7 +38,6 @@ A named list with components `forward`, `reverse`, `forward_edges`,
 - `pending_gate_ids_by_edge`: edge -\> vector of pending gate ids on
   that edge in gate insertion order, keyed by every edge id
 
-The index is derived per call and is never stored on the graph, so the
-pure-value, immutable public API is unchanged. Internals that previously
-re-scanned the full edge or gate lists per lookup instead index into
-these pre-built maps.
+This is a readable view of
+[`dagri_index()`](https://sims1253.github.io/dagriculture/reference/dagri_index.md),
+which the traversals use directly.

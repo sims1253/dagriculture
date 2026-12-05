@@ -33,8 +33,8 @@ dagri_node_status_impl(graph, topo_order, external_blocked, index)
 
 - index:
 
-  Adjacency index from
-  [`dagri_adjacency()`](https://sims1253.github.io/dagriculture/reference/dagri_adjacency.md).
+  Integer index from
+  [`dagri_index()`](https://sims1253.github.io/dagriculture/reference/dagri_index.md).
 
 ## Value
 

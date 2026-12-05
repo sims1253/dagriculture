@@ -5,6 +5,92 @@
 This release covers all changes since 0.1.6. Version 0.2.0 was never
 released; its changes are listed here.
 
+### Performance
+
+- **Graph validation is linear:** the editing functions, the getters and
+  queries,
+  [`dagri_topo_order()`](https://sims1253.github.io/dagriculture/reference/dagri_topo_order.md),
+  [`dagri_recompute_state()`](https://sims1253.github.io/dagriculture/reference/dagri_recompute_state.md),
+  [`dagri_plan()`](https://sims1253.github.io/dagriculture/reference/dagri_plan.md),
+  [`dagri_terminal()`](https://sims1253.github.io/dagriculture/reference/dagri_terminal.md),
+  [`dagri_mermaid()`](https://sims1253.github.io/dagriculture/reference/dagri_mermaid.md),
+  [`dagri_graph_diff()`](https://sims1253.github.io/dagriculture/reference/dagri_graph_diff.md)
+  and the `dagri_*_df()` accessors check the graph’s references before
+  they read it. That check cost time and memory proportional to nodes
+  times edges; it is now proportional to nodes plus edges for
+  plain-string references (including on invalid graphs and partially
+  matched plain-string fields), falling back per record only for
+  hand-assembled non-plain-character, classed, or `"bytes"`-encoded
+  references.
+- **Traversal, ordering and planning are linear:**
+  [`dagri_ancestors()`](https://sims1253.github.io/dagriculture/reference/dagri_ancestors.md),
+  [`dagri_descendants()`](https://sims1253.github.io/dagriculture/reference/dagri_descendants.md),
+  [`dagri_has_path()`](https://sims1253.github.io/dagriculture/reference/dagri_has_path.md),
+  the cycle check in
+  [`dagri_add_edge()`](https://sims1253.github.io/dagriculture/reference/dagri_add_edge.md),
+  [`dagri_topo_order()`](https://sims1253.github.io/dagriculture/reference/dagri_topo_order.md)
+  and its cycle report,
+  [`dagri_recompute_state()`](https://sims1253.github.io/dagriculture/reference/dagri_recompute_state.md),
+  [`dagri_terminal()`](https://sims1253.github.io/dagriculture/reference/dagri_terminal.md),
+  [`dagri_plan()`](https://sims1253.github.io/dagriculture/reference/dagri_plan.md),
+  [`dagri_mermaid()`](https://sims1253.github.io/dagriculture/reference/dagri_mermaid.md),
+  [`dagri_graph_diff()`](https://sims1253.github.io/dagriculture/reference/dagri_graph_diff.md)
+  and
+  [`dagri_remove_node()`](https://sims1253.github.io/dagriculture/reference/dagri_remove_node.md)
+  on a node with many gated edges looked records up by name or grew
+  their results one element at a time; they now work on integer
+  positions.
+  [`dagri_graph_diff()`](https://sims1253.github.io/dagriculture/reference/dagri_graph_diff.md)
+  still sorts the edge ids, as
+  [`dagri_edge_ids()`](https://sims1253.github.io/dagriculture/reference/dagri_edge_ids.md)
+  and
+  [`dagri_order_edges()`](https://sims1253.github.io/dagriculture/reference/dagri_order_edges.md)
+  do.
+- On a 10 000-node chain, measured on a busy machine (before -\> after):
+  [`dagri_add_node()`](https://sims1253.github.io/dagriculture/reference/dagri_add_node.md)
+  21 s -\> 59 ms,
+  [`dagri_topo_order()`](https://sims1253.github.io/dagriculture/reference/dagri_topo_order.md)
+  \> 30 s -\> 0.14 s,
+  [`dagri_ancestors()`](https://sims1253.github.io/dagriculture/reference/dagri_ancestors.md)
+  \> 30 s -\> 0.12 s;
+  [`dagri_plan()`](https://sims1253.github.io/dagriculture/reference/dagri_plan.md)
+  takes 61 ms on 1 000 nodes (30 s before) and 0.9 s on 10 000.
+- Building a graph with one
+  [`dagri_add_node()`](https://sims1253.github.io/dagriculture/reference/dagri_add_node.md)
+  or
+  [`dagri_add_edge()`](https://sims1253.github.io/dagriculture/reference/dagri_add_edge.md)
+  call per element still takes time proportional to the graph per call,
+  because each call validates the whole graph: a 1 000-node chain builds
+  in about 2.4 s instead of about 3 minutes, a 10 000-node chain in
+  about 5 minutes.
+
+### Behavior changes
+
+Results and errors are unchanged for well-formed graphs built with the
+editing API, apart from the invalid-UTF-8 callback ordering note below.
+A graph assembled or loaded by other means can pass
+[`dagri_validate_graph()`](https://sims1253.github.io/dagriculture/reference/dagri_validate_graph.md)
+while being malformed in ways the validator does not check; for these
+the results now differ:
+
+- An edge whose `from` or `to` holds two or more node ids still makes
+  the traversal and planning functions fail, but with R’s “values must
+  be length 1” error instead of “subscript out of bounds”.
+- On a hand-assembled graph where an edge’s `from` or `to` is a numeric
+  index (for example `1L`), it is now coerced to character (`"1"`)
+  rather than indexing `graph$nodes` by position.
+- A gate whose `edge_id` is a factor now attaches to the edge it names
+  in both state derivation and
+  [`dagri_mermaid()`](https://sims1253.github.io/dagriculture/reference/dagri_mermaid.md)
+  rendering; before, both attached it to the edge at the factor’s
+  integer code. `plan$pending_gates` is unchanged.
+- A node key in one encoding and an equal edge endpoint in another now
+  yield the key’s encoding in results; the strings are equal.
+- When a node label is invalid UTF-8 and the `node_class` callback of
+  [`dagri_mermaid()`](https://sims1253.github.io/dagriculture/reference/dagri_mermaid.md)
+  also fails, the callback’s error now comes first; the callbacks run in
+  the same order as before.
+
 ### Breaking changes
 
 - Minimum R version raised to 4.4.0; `%||%` relies on base R, which
@@ -302,9 +388,7 @@ released; its changes are listed here.
   now validates that `param_schema` is a named list or `NULL` before
   scanning it for closures, rejecting non-lists and unnamed inputs
   early.
-- **DFS re-validation**:
-  [`dagri_dfs()`](https://sims1253.github.io/dagriculture/reference/dagri_dfs.md)
-  and
+- **DFS re-validation**: `dagri_dfs()` and
   [`dagri_topo_order()`](https://sims1253.github.io/dagriculture/reference/dagri_topo_order.md)
   no longer re-validate the graph on every iteration, improving
   performance for large reachability queries.
