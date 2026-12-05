@@ -423,6 +423,17 @@ describe("declared differences on graphs the validator should refuse", {
     expect_error(dagri_topo_order(graph), "values must be length 1")
   })
 
+  it("coerces numeric edge endpoints to character rather than indexing nodes by position", {
+    graph <- dagri_graph(dagri_registry(dagri_kind("k"))) |>
+      dagri_add_node("2", "k") |>
+      dagri_add_node("1", "k") |>
+      dagri_add_edge("1", "2", id = "e1")
+    graph$edges[["e1"]]$from <- 1L
+    expect_silent(dagri_validate_graph(graph))
+    expect_identical(dagri_topo_order(graph), c("1", "2"))
+    expect_identical(dagri_descendants(graph, "1"), "2")
+    expect_identical(dagri_ancestors(graph, "2"), "1")
+  })
 })
 
 describe("records that are objects take the path that reads fields with `$`", {

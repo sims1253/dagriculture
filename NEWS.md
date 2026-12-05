@@ -39,6 +39,9 @@ results now differ:
 - An edge whose `from` or `to` holds two or more node ids still makes the
   traversal and planning functions fail, but with R's "values must be
   length 1" error instead of "subscript out of bounds".
+- On a hand-assembled graph where an edge's `from` or `to` is a numeric index
+  (for example `1L`), it is now coerced to character (`"1"`) rather than
+  indexing `graph$nodes` by position.
 - A gate whose `edge_id` is a factor now blocks the edge it names; before,
   state derivation attached it to the edge at the factor's integer code.
   `plan$pending_gates` is unchanged.
