@@ -31,10 +31,11 @@
 
 ## Behavior changes
 
-Results and errors are unchanged for graphs built with the editing API. A
-graph assembled or loaded by other means can pass `dagri_validate_graph()`
-while being malformed in ways the validator does not check; for these the
-results now differ:
+Results and errors are unchanged for well-formed graphs built with the editing
+API, apart from the invalid-UTF-8 callback ordering note below. A graph
+assembled or loaded by other means can pass `dagri_validate_graph()` while
+being malformed in ways the validator does not check; for these the results
+now differ:
 
 - An edge whose `from` or `to` holds two or more node ids still makes the
   traversal and planning functions fail, but with R's "values must be
@@ -42,9 +43,9 @@ results now differ:
 - On a hand-assembled graph where an edge's `from` or `to` is a numeric index
   (for example `1L`), it is now coerced to character (`"1"`) rather than
   indexing `graph$nodes` by position.
-- A gate whose `edge_id` is a factor now blocks the edge it names; before,
-  state derivation attached it to the edge at the factor's integer code.
-  `plan$pending_gates` is unchanged.
+- A gate whose `edge_id` is a factor now attaches to the edge it names in both
+  state derivation and `dagri_mermaid()` rendering; before, both attached it
+  to the edge at the factor's integer code. `plan$pending_gates` is unchanged.
 - A node key in one encoding and an equal edge endpoint in another now
   yield the key's encoding in results; the strings are equal.
 - When a node label is invalid UTF-8 and the `node_class` callback of

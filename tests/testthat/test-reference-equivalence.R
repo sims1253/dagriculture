@@ -454,6 +454,20 @@ describe("declared differences on graphs the validator should refuse", {
     expect_identical(dagri_descendants(graph, "1"), "2")
     expect_identical(dagri_ancestors(graph, "2"), "1")
   })
+
+  it("attaches a factor gate edge_id to the named edge in dagri_mermaid()", {
+    graph <- dagri_graph(dagri_registry(dagri_kind("k"))) |>
+      dagri_add_node("a", "k") |>
+      dagri_add_node("b", "k") |>
+      dagri_add_node("c", "k") |>
+      dagri_add_edge("a", "b", id = "e1") |>
+      dagri_add_edge("b", "c", id = "e2") |>
+      dagri_add_gate("e2", id = "q1")
+    graph$gates[["q1"]]$edge_id <- factor("e2")
+    out <- dagri_mermaid(graph)
+    expect_match(out, 'b -- "gate: q1" --> c', fixed = TRUE)
+    expect_no_match(out, 'a -- "gate: q1" --> b', fixed = TRUE)
+  })
 })
 
 describe("records that are objects take the path that reads fields with `$`", {
