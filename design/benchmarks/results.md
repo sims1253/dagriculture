@@ -1493,6 +1493,8 @@ was interrupted. Allocations are only measured for calls under the budget.
 | build_by_edits | chain | 100 | 99 | 749.0 ms | 63.5 MB | 60.0 ms | 3.3 MB |
 | build_by_edits | chain | 300 | 299 | 8.59 s | - | 348.0 ms | 30.4 MB |
 | build_by_edits | chain | 1000 | 999 | 170.66 s | - | 2.44 s | 309.4 MB |
+| build_by_edits | chain | 3000 | 2999 | - | - | 22.52 s | - |
+| build_by_edits | chain | 10000 | 9999 | - | - | 279.50 s | - |
 
 Growth exponent of time (and of allocated memory) in V between the two largest finished sizes
 

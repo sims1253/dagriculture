@@ -61,7 +61,10 @@ growth <- function(v, y, status) {
 fmt_growth <- function(x) ifelse(is.na(x), "-", sprintf("%.2f", x))
 
 key <- function(run) paste(run$op, run$shape, run$V)
-base <- runs[[1]]
+# Every (operation, shape, V) that either run measured, in first-run order;
+# sizes only the second run reached are listed too.
+cols <- c("op", "shape", "V", "E")
+base <- unique(do.call(rbind, lapply(runs, function(run) run[, cols])))
 ops <- unique(base$op)
 
 cat("| operation | shape | V | E |")
