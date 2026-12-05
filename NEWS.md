@@ -2,27 +2,48 @@
 
 ## Performance
 
-- **Operations grow linearly with the size of the graph:** graph validation,
-  which every public function runs first, checked each edge against a fresh
-  set of node ids and so cost O(V * E); it now checks all references in one
-  vectorised pass. Traversal, topological ordering, cycle reporting, state
-  recomputation, planning, Mermaid rendering and graph diffing looked records
-  up by name or grew their results one element at a time, which made them
-  quadratic; they now work on integer positions and preallocated vectors.
-  Results, their order, and errors are unchanged. Sorting in
-  `dagri_order_edges()` and `dagri_edge_ids()` is unchanged. Measured on a 10 000-node
-  chain (before -> after): `dagri_add_node()` 14 s -> 57 ms,
-  `dagri_topo_order()` > 30 s -> 138 ms, `dagri_ancestors()` > 30 s -> 141 ms,
-  `dagri_mermaid()` > 30 s -> 0.6 s, and on a 1 000-node chain `dagri_plan()`
-  20 s -> 76 ms. A 100 000-node chain plans in about 10 s.
-- **Cycle errors are reported in linear time:** the nodes named by the
-  `dagri_error_cycle` from `dagri_topo_order()` and the planners are now found
-  with one strongly-connected-components pass; before, a cycle near the top of
-  a 1 000-node chain took more than 30 seconds to report.
+- **Graph validation is linear:** the editing functions, the getters and
+  queries, `dagri_topo_order()`, `dagri_recompute_state()`, `dagri_plan()`,
+  `dagri_terminal()`, `dagri_mermaid()`, `dagri_graph_diff()` and the
+  `dagri_*_df()` accessors check the graph's references before they read it.
+  That check cost time and memory proportional to nodes times edges; it is now
+  proportional to nodes plus edges, also when it refuses an invalid graph.
+- **Traversal, ordering and planning are linear:** `dagri_ancestors()`,
+  `dagri_descendants()`, `dagri_has_path()`, the cycle check in
+  `dagri_add_edge()`, `dagri_topo_order()` and its cycle report,
+  `dagri_recompute_state()`, `dagri_terminal()`, `dagri_plan()`,
+  `dagri_mermaid()`, `dagri_graph_diff()` and `dagri_remove_node()` on a node
+  with many gated edges looked records up by name or grew their results one
+  element at a time; they now work on integer positions. `dagri_graph_diff()`
+  still sorts the edge ids, as `dagri_edge_ids()` and `dagri_order_edges()`
+  do.
+- On a 10 000-node chain, measured on a busy machine (before -> after):
+  `dagri_add_node()` 14 s -> 57 ms, `dagri_topo_order()` > 30 s -> 0.14 s,
+  `dagri_ancestors()` > 30 s -> 0.14 s, `dagri_plan()` on 1 000 nodes
+  20 s -> 76 ms. A 100 000-node chain plans in about 3 s.
 - Building a graph with one `dagri_add_node()` or `dagri_add_edge()` call per
-  element still costs time proportional to the graph per call, because each
-  call validates the whole graph: a 1 000-node chain now builds in about 11 s
-  instead of about 5 minutes on the same machine.
+  element still takes time proportional to the graph per call, because each
+  call validates the whole graph: a 1 000-node chain builds in about 11 s
+  instead of about 5 minutes.
+
+## Behavior changes
+
+Results and errors are unchanged for graphs built with the editing API. A
+graph assembled or loaded by other means can pass `dagri_validate_graph()`
+while being malformed in ways the validator does not check; for these the
+results now differ:
+
+- An edge whose `from` or `to` holds two or more node ids still makes the
+  traversal and planning functions fail, but with R's "values must be
+  length 1" error instead of "subscript out of bounds".
+- A gate whose `edge_id` is a factor now blocks the edge it names; before,
+  state derivation attached it to the edge at the factor's integer code.
+  `plan$pending_gates` is unchanged.
+- A node key in one encoding and an equal edge endpoint in another now
+  yield the key's encoding in results; the strings are equal.
+- When a node label is invalid UTF-8 and the `node_class` callback of
+  `dagri_mermaid()` also fails, the callback's error now comes first; the
+  callbacks run in the same order as before.
 
 # dagriculture 0.3.0
 
