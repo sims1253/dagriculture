@@ -168,8 +168,17 @@ dagri_edge_map <- function(edges) {
 #' @keywords internal
 dagri_diff_records <- function(before_map, after_map, common_ids, fields, include_values) {
   # Records by position, found once: `[[id]]` would scan the names per id.
-  before_records <- before_map[match(common_ids, names(before_map))]
-  after_records <- after_map[match(common_ids, names(after_map))]
+  # Empty and NA keys cannot be resolved by `[[` (which returns NULL), so
+  # mask them to NA_integer_ to preserve base `[[` semantics.
+  before_pos <- match(common_ids, names(before_map))
+  after_pos <- match(common_ids, names(after_map))
+  unresolvable <- is.na(common_ids) | !nzchar(common_ids)
+  if (any(unresolvable)) {
+    before_pos[unresolvable] <- NA_integer_
+    after_pos[unresolvable] <- NA_integer_
+  }
+  before_records <- before_map[before_pos]
+  after_records <- after_map[after_pos]
 
   differing <- .mapply(
     function(before_record, after_record) {

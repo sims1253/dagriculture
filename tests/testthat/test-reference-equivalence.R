@@ -350,6 +350,26 @@ describe("dagri_graph_diff() matches the original diff", {
       }
     }
   })
+
+  it("preserves `[[` lookup semantics for empty and NA node keys", {
+    for (bad_key in c("", NA_character_)) {
+      before <- dagri_graph(dagri_registry(dagri_kind("k"))) |>
+        dagri_add_node("a", "k", label = "old")
+      names(before$nodes) <- bad_key
+      after <- before
+      after$nodes[[1]]$label <- "new"
+      for (values in c(FALSE, TRUE)) {
+        expect_identical(
+          ref_outcome(dagri_graph_diff(before, after, include_values = values)),
+          ref_outcome(ref_graph_diff(before, after, include_values = values))
+        )
+        expect_identical(
+          dagri_graph_diff(before, after, include_values = values)$changed_nodes,
+          character(0)
+        )
+      }
+    }
+  })
 })
 
 describe("public functions refuse damaged graphs as they did before", {
