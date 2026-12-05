@@ -1,4 +1,7 @@
-# dagriculture (development version)
+# dagriculture 0.3.0
+
+This release covers all changes since 0.1.6. Version 0.2.0 was never
+released; its changes are listed here.
 
 ## Performance
 
@@ -51,11 +54,6 @@ now differ:
 - When a node label is invalid UTF-8 and the `node_class` callback of
   `dagri_mermaid()` also fails, the callback's error now comes first; the
   callbacks run in the same order as before.
-
-# dagriculture 0.3.0
-
-This release covers all changes since 0.1.6. Version 0.2.0 was never
-released; its changes are listed here.
 
 ## Breaking changes
 
