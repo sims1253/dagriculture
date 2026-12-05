@@ -612,4 +612,59 @@ describe("named and attributed values pass through as they did before", {
       )
     }
   })
+
+  it("does not dispatch length() on classed fields during validation screening", {
+    local({
+      registerS3method(
+        "length",
+        "dagri_bomb_len",
+        function(x) stop("length method should not run"),
+        envir = asNamespace("base")
+      )
+    })
+    g <- dagri_graph(dagri_registry(dagri_kind("k"))) |>
+      dagri_add_node("a", "k") |>
+      dagri_add_node("b", "k") |>
+      dagri_add_node("c", "k") |>
+      dagri_add_edge("a", "b", id = "e") |>
+      dagri_add_edge("b", "c", id = "f")
+    g$edges[["f"]]$to <- structure("c", class = "dagri_bomb_len")
+    expect_identical(dagri_validate_graph(g), g)
+
+    g_bad <- g
+    g_bad$edges[["e"]]$from <- "ghost"
+    expect_error(
+      dagri_validate_graph(g_bad),
+      class = "dagri_error_invalid_argument"
+    )
+  })
+
+  it("keeps the underlying string of classed character endpoints in the index", {
+    local({
+      registerS3method(
+        "as.character",
+        "dagri_recode_from",
+        function(x, ...) "b",
+        envir = asNamespace("base")
+      )
+    })
+    g <- dagri_graph(dagri_registry(dagri_kind("k"))) |>
+      dagri_add_node("a", "k") |>
+      dagri_add_node("b", "k") |>
+      dagri_add_edge(structure("a", class = "dagri_recode_from"), "b", id = "e")
+    expect_identical(dagri_validate_graph(g), g)
+    expect_identical(dagri_topo_order(g), c("a", "b"))
+  })
+
+  it("preserves warnPartialMatchDollar warnings on partial-match gate fields", {
+    g <- dagri_graph(dagri_registry(dagri_kind("k"))) |>
+      dagri_add_node("a", "k") |>
+      dagri_add_node("b", "k") |>
+      dagri_add_edge("a", "b", id = "e") |>
+      dagri_add_gate("e", id = "q1")
+    names(g$gates[["q1"]])[names(g$gates[["q1"]]) == "edge_id"] <- "edge_identifier"
+    old <- options(warnPartialMatchDollar = TRUE, warn = 2)
+    on.exit(options(old), add = TRUE)
+    expect_error(dagri_validate_graph(g), "partial match")
+  })
 })

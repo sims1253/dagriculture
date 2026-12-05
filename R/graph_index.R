@@ -30,7 +30,10 @@ dagri_edge_endpoints <- function(edges, field) {
   dagri_record_strings(edges, field) %||%
     vapply(
       edges,
-      function(edge) as.character(do.call("$", list(edge, field))),
+      function(edge) {
+        val <- do.call("$", list(edge, field))
+        if (is.character(val)) unclass(val) else as.character(val)
+      },
       character(1),
       USE.NAMES = FALSE
     )

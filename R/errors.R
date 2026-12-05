@@ -116,9 +116,9 @@ dagri_record_strings <- function(records, field) {
   }
   got <- lapply(records, .subset2, field)
   if (
-    !all(lengths(got) == 1L) ||
+    any(vapply(got, is.object, logical(1), USE.NAMES = FALSE)) ||
       !all(vapply(got, is.character, logical(1), USE.NAMES = FALSE)) ||
-      any(vapply(got, is.object, logical(1), USE.NAMES = FALSE))
+      !all(lengths(got, use.names = FALSE) == 1L)
   ) {
     return(NULL)
   }
@@ -184,19 +184,23 @@ dagri_extract_plain_strings <- function(records, field) {
   }
   got <- lapply(records[lists], .subset2, field)
   missing <- vapply(got, is.null, logical(1), USE.NAMES = FALSE)
-  if (any(missing)) {
+  if (any(missing) && !isTRUE(getOption("warnPartialMatchDollar"))) {
     got[missing] <- lapply(records[lists[missing]], `[[`, field, exact = FALSE)
   }
-  is_plain <- lengths(got) == 1L &
-    vapply(got, is.character, logical(1), USE.NAMES = FALSE) &
-    !vapply(got, is.object, logical(1), USE.NAMES = FALSE)
-  if (any(is_plain)) {
-    vals <- unlist(got[is_plain], use.names = FALSE)
-    ok <- !is.na(vals) & Encoding(vals) != "bytes"
-    if (any(ok)) {
-      hit <- lists[is_plain][ok]
-      values[hit] <- vals[ok]
-      plain[hit] <- TRUE
+  plain_char <- !vapply(got, is.object, logical(1), USE.NAMES = FALSE) &
+    vapply(got, is.character, logical(1), USE.NAMES = FALSE)
+  if (any(plain_char)) {
+    cand_idx <- which(plain_char)
+    single <- lengths(got[cand_idx], use.names = FALSE) == 1L
+    if (any(single)) {
+      hit_idx <- cand_idx[single]
+      vals <- unlist(got[hit_idx], use.names = FALSE)
+      ok <- !is.na(vals) & Encoding(vals) != "bytes"
+      if (any(ok)) {
+        hit <- lists[hit_idx[ok]]
+        values[hit] <- vals[ok]
+        plain[hit] <- TRUE
+      }
     }
   }
   list(values = values, plain = plain)
