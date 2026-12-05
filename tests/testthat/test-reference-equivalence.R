@@ -385,6 +385,38 @@ describe("named and attributed values pass through as they did before", {
     )
   })
 
+  it("collects symbol and mixed integer/list gate ids as the base loop did", {
+    g <- dagri_graph(dagri_registry(dagri_kind("k"))) |>
+      dagri_add_node("a", "k") |>
+      dagri_add_node("b", "k") |>
+      dagri_add_edge("a", "b", id = "e") |>
+      dagri_add_gate("e", id = "q1") |>
+      dagri_add_gate("e", id = "q2")
+
+    g_sym <- g
+    g_sym$gates[["q1"]]$id <- quote(nonexistent_gate_id)
+    expect_identical(
+      ref_outcome(dagri_plan(g_sym)$pending_gates),
+      ref_outcome(ref_plan(g_sym)$pending_gates)
+    )
+    expect_identical(
+      ref_outcome(dagriculture:::dagri_pending_gates(g_sym)),
+      ref_outcome(ref_pending_gates(g_sym, names(g_sym$nodes)))
+    )
+
+    g_mix <- g
+    g_mix$gates[["q1"]]$id <- 7L
+    g_mix$gates[["q2"]]$id <- list("q2")
+    expect_identical(
+      ref_outcome(dagri_plan(g_mix)$pending_gates),
+      ref_outcome(ref_plan(g_mix)$pending_gates)
+    )
+    expect_identical(
+      ref_outcome(dagriculture:::dagri_pending_gates(g_mix)),
+      ref_outcome(ref_pending_gates(g_mix, names(g_mix$nodes)))
+    )
+  })
+
   it("looks a gate's edge up as the original did when its reference is not a string", {
     set.seed(911)
     for (graph in ref_graph_batch(912)) {

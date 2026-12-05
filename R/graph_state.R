@@ -410,7 +410,18 @@ dagri_pending_gates_impl <- function(graph, scoped_targets, index) {
     }
   }
 
-  do.call(c, c(list(character(0)), pending_gates[seq_len(k)]))
+  if (k == 0L) {
+    return(character(0))
+  }
+  collected <- pending_gates[seq_len(k)]
+  if (all(vapply(collected, function(x) is.character(x) && !is.object(x), logical(1)))) {
+    return(do.call(c, c(list(character(0)), collected)))
+  }
+  out <- character(0)
+  for (id in collected) {
+    out <- c(out, id)
+  }
+  out
 }
 
 #' Build the per-node status view for a plan
