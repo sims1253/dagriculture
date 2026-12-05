@@ -91,63 +91,110 @@ dagri_validate_graph <- function(graph) {
   invisible(graph)
 }
 
-# Pull one field from every record as a character vector, or NULL when any
-# record lacks it or holds anything but a single string. `.subset2()` matches
-# the field name exactly and skips method dispatch; a record that only has
-# the field under a longer name (which `$` would partially match), or that
-# is an object (whose class may define its own `$`), yields NULL here, so the
-# caller falls back to code that reads the field with `$` as the base did.
+# TRUE when a character vector contains any "bytes"-encoded entry (which makes
+# vectorised match() / == throw when mixed with UTF-8 strings).
+dagri_has_bytes_encoding <- function(x) {
+  is.character(x) && any(Encoding(x) == "bytes")
+}
+
+# Pull one field from every record as a plain character vector, or NULL when
+# any record lacks it or holds anything other than a plain unclassed non-NA,
+# non-"bytes" scalar string. `.subset2()` matches the field name exactly and
+# skips method dispatch; a record that only has the field under a longer name
+# (which `$` would partially match), that is an object (whose class may define
+# its own `$`), or whose field is classed or "bytes"-encoded yields NULL here,
+# so the caller falls back to code that handles it as the base did.
 dagri_record_strings <- function(records, field) {
+  if (length(records) == 0L) {
+    return(character(0))
+  }
   if (
-    !all(vapply(records, is.list, logical(1))) ||
-      any(vapply(records, is.object, logical(1)))
+    !all(vapply(records, is.list, logical(1), USE.NAMES = FALSE)) ||
+      any(vapply(records, is.object, logical(1), USE.NAMES = FALSE))
   ) {
     return(NULL)
   }
-  tryCatch(
-    vapply(records, .subset2, character(1), field, USE.NAMES = FALSE),
-    error = function(e) NULL
-  )
+  got <- lapply(records, .subset2, field)
+  if (
+    !all(lengths(got) == 1L) ||
+      !all(vapply(got, is.character, logical(1), USE.NAMES = FALSE)) ||
+      any(vapply(got, is.object, logical(1), USE.NAMES = FALSE))
+  ) {
+    return(NULL)
+  }
+  out <- unlist(got, use.names = FALSE)
+  if (anyNA(out) || any(Encoding(out) == "bytes")) {
+    return(NULL)
+  }
+  out
 }
 
-# TRUE when every edge is a list with single-string `from`/`to` that name
-# existing nodes and differ from each other. FALSE means "look closer", not
-# "invalid": dagri_validate_edge_records() makes the decision then.
+# TRUE when every edge is a list with plain single-string `from`/`to` that
+# name existing nodes and differ from each other, and `node_ids` contains no
+# "bytes"-encoded strings. FALSE means "look closer", not "invalid":
+# dagri_validate_edge_records() makes the decision then.
 dagri_edges_look_valid <- function(edges, node_ids) {
   if (length(edges) == 0) {
     return(TRUE)
   }
+  if (dagri_has_bytes_encoding(node_ids)) {
+    return(FALSE)
+  }
   from <- dagri_record_strings(edges, "from")
   to <- dagri_record_strings(edges, "to")
-  if (is.null(from) || is.null(to) || anyNA(from) || anyNA(to)) {
+  if (is.null(from) || is.null(to)) {
     return(FALSE)
   }
   !anyNA(match(from, node_ids)) && !anyNA(match(to, node_ids)) && !any(from == to)
 }
 
-# TRUE when every gate is a list with a single-string `edge_id` naming an
-# existing edge. FALSE hands over to dagri_validate_gate_records().
+# TRUE when every gate is a list with a plain single-string `edge_id` naming
+# an existing edge, and `edge_ids` contains no "bytes"-encoded strings. FALSE
+# hands over to dagri_validate_gate_records().
 dagri_gates_look_valid <- function(gates, edge_ids) {
   if (length(gates) == 0) {
     return(TRUE)
   }
+  if (dagri_has_bytes_encoding(edge_ids)) {
+    return(FALSE)
+  }
   gate_edges <- dagri_record_strings(gates, "edge_id")
-  !is.null(gate_edges) && !anyNA(gate_edges) && !anyNA(match(gate_edges, edge_ids))
+  !is.null(gate_edges) && !anyNA(match(gate_edges, edge_ids))
 }
 
 # Which records the fast check cannot vouch for: anything but a plain list
-# (not an object) whose `fields` are single non-NA strings found in `keys`. Returns the logical
-# `suspect` vector and the field values (NA where a value is not a single
-# string). Linear in the number of records.
+# (not an object) whose `fields` are plain unclassed non-NA, non-"bytes"
+# single strings found in `keys` (when `keys` itself has no "bytes"-encoded
+# entries). Returns the logical `suspect` vector and the field values (NA
+# where a value is not a verified plain string). Linear in the number of
+# records.
 dagri_suspect_records <- function(records, fields, keys) {
+  n <- length(records)
+  if (dagri_has_bytes_encoding(keys)) {
+    return(list(
+      suspect = rep(TRUE, n),
+      values = lapply(fields, function(field) rep(NA_character_, n))
+    ))
+  }
   suspect <- !vapply(records, is.list, logical(1), USE.NAMES = FALSE) |
     vapply(records, is.object, logical(1), USE.NAMES = FALSE)
   lists <- which(!suspect)
   values <- lapply(fields, function(field) {
-    value <- rep(NA_character_, length(records))
+    value <- rep(NA_character_, n)
+    if (length(lists) == 0L) {
+      return(value)
+    }
     got <- lapply(records[lists], .subset2, field)
-    single <- lengths(got) == 1L & vapply(got, is.character, logical(1), USE.NAMES = FALSE)
-    value[lists[single]] <- unlist(got[single], use.names = FALSE)
+    plain <- lengths(got) == 1L &
+      vapply(got, is.character, logical(1), USE.NAMES = FALSE) &
+      !vapply(got, is.object, logical(1), USE.NAMES = FALSE)
+    if (any(plain)) {
+      vals <- unlist(got[plain], use.names = FALSE)
+      ok <- !is.na(vals) & Encoding(vals) != "bytes"
+      if (any(ok)) {
+        value[lists[plain][ok]] <- vals[ok]
+      }
+    }
     value
   })
   for (value in values) {

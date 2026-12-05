@@ -28,6 +28,84 @@ describe("dagri_validate_graph() matches the per-record reference", {
       ref_outcome(ref_validate_references(graph))
     )
   })
+
+  it("reports an earlier dangling edge or gate before a later bytes-encoded record", {
+    b <- "\x80"
+    Encoding(b) <- "bytes"
+    u <- "caf\u00e9"
+
+    g_edge <- dagri_graph(dagri_registry(dagri_kind("k"))) |>
+      dagri_add_node(u, "k") |>
+      dagri_add_node("b", "k") |>
+      dagri_add_edge(u, "b", id = "e1") |>
+      dagri_add_edge(u, "b", id = "e2")
+    g_edge$edges[["e1"]]$to <- "ghost"
+    g_edge$edges[["e2"]]$to <- b
+    expect_identical(
+      ref_outcome(dagri_validate_graph(g_edge)),
+      ref_outcome(ref_validate_references(g_edge))
+    )
+    expect_identical(
+      ref_outcome(dagri_validate_graph(g_edge))$class[[1]],
+      "dagri_error_invalid_argument"
+    )
+
+    g_gate <- dagri_graph(dagri_registry(dagri_kind("k"))) |>
+      dagri_add_node("a", "k") |>
+      dagri_add_node("b", "k") |>
+      dagri_add_edge("a", "b", id = u) |>
+      dagri_add_gate(u, id = "q1") |>
+      dagri_add_gate(u, id = "q2")
+    g_gate$gates[["q1"]]$edge_id <- "ghost_edge"
+    g_gate$gates[["q2"]]$edge_id <- b
+    expect_identical(
+      ref_outcome(dagri_validate_graph(g_gate)),
+      ref_outcome(ref_validate_references(g_gate))
+    )
+    expect_identical(
+      ref_outcome(dagri_validate_graph(g_gate))$class[[1]],
+      "dagri_error_invalid_argument"
+    )
+
+    g_key <- dagri_graph(dagri_registry(dagri_kind("k"))) |>
+      dagri_add_node(u, "k") |>
+      dagri_add_node("b", "k") |>
+      dagri_add_edge(u, "b", id = "e1")
+    names(g_key$nodes)[[2]] <- b
+    g_key$edges[["e1"]]$to <- "ghost"
+    expect_identical(
+      ref_outcome(dagri_validate_graph(g_key)),
+      ref_outcome(ref_validate_references(g_key))
+    )
+  })
+
+  it("preserves class dispatch on classed character fields during validation", {
+    registerS3method("c", "dagri_test_id", function(...) "ghost")
+    registerS3method("mtfrm", "dagri_test_id", function(x) "ghost")
+
+    g_edge <- dagri_graph(dagri_registry(dagri_kind("k"))) |>
+      dagri_add_node("a", "k") |>
+      dagri_add_node("b", "k") |>
+      dagri_add_edge("a", "b", id = "e1")
+    g_edge$edges[["e1"]]$from <- structure("a", class = "dagri_test_id")
+    expect_identical(
+      ref_outcome(dagri_validate_graph(g_edge)),
+      ref_outcome(ref_validate_references(g_edge))
+    )
+    expect_false(ref_outcome(dagri_validate_graph(g_edge))$ok)
+
+    g_gate <- dagri_graph(dagri_registry(dagri_kind("k"))) |>
+      dagri_add_node("a", "k") |>
+      dagri_add_node("b", "k") |>
+      dagri_add_edge("a", "b", id = "e1") |>
+      dagri_add_gate("e1", id = "q1")
+    g_gate$gates[["q1"]]$edge_id <- structure("e1", class = "dagri_test_id")
+    expect_identical(
+      ref_outcome(dagri_validate_graph(g_gate)),
+      ref_outcome(ref_validate_references(g_gate))
+    )
+    expect_false(ref_outcome(dagri_validate_graph(g_gate))$ok)
+  })
 })
 
 describe("dagri_validate_graph() reports the record the original loop reports", {
