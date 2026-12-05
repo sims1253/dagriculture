@@ -165,10 +165,7 @@ dagri_remove_node <- function(graph, id) {
   if (length(incident_edge_ids) > 0) {
     graph$edges[incident_edge_ids] <- NULL
 
-    gate_ids <- names(Filter(
-      function(gate) gate$edge_id %in% incident_edge_ids,
-      graph$gates %||% list()
-    ))
+    gate_ids <- dagri_gates_on_edges(graph$gates %||% list(), incident_edge_ids)
     if (length(gate_ids) > 0) {
       graph$gates[gate_ids] <- NULL
     }
@@ -177,6 +174,38 @@ dagri_remove_node <- function(graph, id) {
   graph$nodes[[id]] <- NULL
   graph$version <- graph$version + 1L
   graph
+}
+
+# Names of the gates whose `edge_id` is one of `edge_ids`, in storage order.
+# One match() of all plain-string gate references (including partial-match
+# plain lists) against `edge_ids`; only individual non-plain records take the
+# per-gate `%in%` test.
+dagri_gates_on_edges <- function(gates, edge_ids) {
+  if (length(gates) == 0L) {
+    return(names(gates))
+  }
+  if (dagri_has_bytes_encoding(edge_ids)) {
+    return(names(Filter(function(gate) gate$edge_id %in% edge_ids, gates)))
+  }
+  gate_edges <- dagri_record_strings(gates, "edge_id")
+  if (!is.null(gate_edges)) {
+    return(names(gates)[match(gate_edges, edge_ids, nomatch = 0L) > 0L])
+  }
+  extracted <- dagri_extract_plain_strings(gates, "edge_id")
+  hit <- logical(length(gates))
+  if (any(extracted$plain)) {
+    hit[extracted$plain] <- match(extracted$values[extracted$plain], edge_ids, nomatch = 0L) > 0L
+  }
+  slow <- which(!extracted$plain)
+  if (length(slow) > 0L) {
+    hit[slow] <- vapply(
+      gates[slow],
+      function(gate) isTRUE(gate$edge_id %in% edge_ids),
+      logical(1),
+      USE.NAMES = FALSE
+    )
+  }
+  names(gates)[hit]
 }
 
 #' Add an edge to a dagriculture graph
@@ -247,7 +276,7 @@ dagri_add_edge <- function(graph, from, to, type = "data", id = NULL, metadata =
   )
 
   dagri_validate_not_self_loop(edge)
-  if (dagri_has_path(graph, to, from)) {
+  if (dagri_path_exists(dagri_index(graph), to, from)) {
     abort_dagri("dagri_error_cycle", "Cycle detected.")
   }
 

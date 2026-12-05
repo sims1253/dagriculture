@@ -2,20 +2,23 @@
 % Please edit documentation in R/graph_state.R
 \name{dagri_recompute_state_impl}
 \alias{dagri_recompute_state_impl}
-\title{Recompute graph state against a pre-built adjacency index}
+\title{Recompute graph state against a pre-built index}
 \usage{
 dagri_recompute_state_impl(graph, index)
 }
 \arguments{
 \item{graph}{A \code{dagri_graph}.}
 
-\item{index}{Adjacency index from \code{\link[=dagri_adjacency]{dagri_adjacency()}}.}
+\item{index}{Integer index from \code{\link[=dagri_index]{dagri_index()}}.}
 }
 \value{
 A new \code{dagri_graph} value with derived node states.
 }
 \description{
 Pure worker shared by \code{\link[=dagri_recompute_state]{dagri_recompute_state()}} and \code{\link[=dagri_plan]{dagri_plan()}}. Returns a
-new graph value with \code{state}/\code{block_reason} rewritten in topological order.
+new graph value with \code{state}/\code{block_reason} rewritten in topological order:
+a node is blocked by \code{"upstream_blocked"} when the source of any incoming
+edge is not ready, otherwise by \code{"gate"} when any incoming edge carries a
+pending gate, and is ready otherwise.
 }
 \keyword{internal}

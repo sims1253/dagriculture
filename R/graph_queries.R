@@ -100,35 +100,6 @@ dagri_downstream <- function(graph, node_id) {
   unique(vapply(down_edges, function(e) e$to, character(1)))
 }
 
-#' Depth-first traversal over a dagriculture graph
-#'
-#' Internal helper. Callers must validate the graph and pass a pre-built
-#' adjacency `index`. Neighbors are read from `index` instead of scanning the
-#' edge list.
-#'
-#' @param start Starting node ID.
-#' @param direction One of `"forward"` (downstream, via `index$forward`) or
-#'   `"reverse"` (upstream, via `index$reverse`).
-#' @param index Adjacency index from [dagri_adjacency()].
-#' @return Character vector of visited node ids (excluding `start`).
-#' @keywords internal
-dagri_dfs <- function(start, direction = c("forward", "reverse"), index) {
-  direction <- match.arg(direction)
-  neighbors <- if (direction == "forward") index$forward else index$reverse
-
-  visited <- character(0)
-  stack <- neighbors[[start]]
-  while (length(stack) > 0) {
-    curr <- stack[1]
-    stack <- stack[-1]
-    if (!curr %in% visited) {
-      visited <- c(visited, curr)
-      stack <- c(stack, neighbors[[curr]])
-    }
-  }
-  visited
-}
-
 #' Get all ancestors
 #'
 #' Returns all node ids reachable from `node_id` by following edges upstream.
@@ -139,8 +110,7 @@ dagri_dfs <- function(start, direction = c("forward", "reverse"), index) {
 dagri_ancestors <- function(graph, node_id) {
   dagri_validate_graph(graph)
   dagri_validate_single_node(graph, node_id)
-  index <- dagri_adjacency(graph)
-  dagri_dfs(node_id, direction = "reverse", index)
+  dagri_reach_ids(dagri_index(graph), node_id, "reverse")
 }
 
 #' Get all descendants
@@ -153,8 +123,7 @@ dagri_ancestors <- function(graph, node_id) {
 dagri_descendants <- function(graph, node_id) {
   dagri_validate_graph(graph)
   dagri_validate_single_node(graph, node_id)
-  index <- dagri_adjacency(graph)
-  dagri_dfs(node_id, direction = "forward", index)
+  dagri_reach_ids(dagri_index(graph), node_id, "forward")
 }
 
 #' Check path existence
@@ -167,9 +136,25 @@ dagri_has_path <- function(graph, from, to) {
   dagri_validate_graph(graph)
   dagri_validate_single_node(graph, from)
   dagri_validate_single_node(graph, to)
-  index <- dagri_adjacency(graph)
+  dagri_path_exists(dagri_index(graph), from, to)
+}
 
-  to %in% dagri_dfs(from, direction = "forward", index)
+# Node ids reachable from the node `start` (excluding `start` unless it lies on
+# a cycle), in breadth-first discovery order.
+dagri_reach_ids <- function(index, start, direction = c("forward", "reverse")) {
+  direction <- match.arg(direction)
+  csr <- if (direction == "forward") index$succ else index$pred
+  node_ids <- index$node_ids
+  node_ids[dagri_reach(csr, match(start, node_ids), length(node_ids))]
+}
+
+# Whether the node `to` is reachable from the node `from` by a path of at least
+# one edge. Stops searching as soon as `to` is found.
+dagri_path_exists <- function(index, from, to) {
+  node_ids <- index$node_ids
+  target <- match(to, node_ids)
+  reached <- dagri_reach(index$succ, match(from, node_ids), length(node_ids), stop_at = target)
+  target %in% reached
 }
 
 #' Get graph roots
@@ -218,60 +203,84 @@ dagri_leaves <- function(graph) {
 #' @export
 dagri_topo_order <- function(graph, subset = NULL) {
   dagri_validate_graph(graph)
-  dagri_topo_order_impl(graph, subset, dagri_adjacency(graph))
+  dagri_topo_order_impl(graph, subset, dagri_index(graph))
 }
 
 #' Internal topological-order worker
 #'
 #' Pure worker shared by [dagri_topo_order()] and the planning/state internals.
-#' Callers must validate the graph and build (or pass) the adjacency `index`.
+#' Callers must validate the graph and build (or pass) the integer `index`.
+#'
+#' Kahn's algorithm over integer node positions: a node enters the queue when
+#' the last of its distinct in-scope predecessors has been emitted, and the
+#' queue is first in, first out, so the order is the one the original
+#' string-keyed implementation produced.
 #'
 #' @param graph A \code{dagri_graph}.
 #' @param subset Optional subset of nodes; validated via
 #'   [dagri_validate_node_ids()] when non-NULL.
-#' @param index Adjacency index from [dagri_adjacency()].
+#' @param index Integer index from [dagri_index()].
 #' @return Character vector of node ids in topological order.
 #' @keywords internal
 dagri_topo_order_impl <- function(graph, subset = NULL, index) {
+  index$node_ids[dagri_topo_positions(graph, subset, index)]
+}
+
+# dagri_topo_order_impl() as integer node positions.
+dagri_topo_positions <- function(graph, subset = NULL, index) {
+  node_ids <- index$node_ids
   nodes_to_consider <- if (is.null(subset)) {
-    names(graph$nodes)
+    node_ids
   } else {
     dagri_validate_node_ids(graph, subset, arg = "subset")
   }
   if (length(nodes_to_consider) == 0) {
-    return(character(0))
+    return(integer(0))
   }
 
-  in_degree <- stats::setNames(integer(length(nodes_to_consider)), nodes_to_consider)
-  scope <- nodes_to_consider
-  # Count, per node, the in-scope nodes with an edge into it. The loop below
-  # lowers the count once per such node, so two edges between the same pair
-  # of nodes must count once here.
-  for (nid in scope) {
-    in_degree[nid] <- sum(index$reverse[[nid]] %in% scope)
-  }
+  n <- length(node_ids)
+  scope <- match(nodes_to_consider, node_ids)
+  in_scope <- logical(n)
+  in_scope[scope] <- TRUE
 
-  queue <- names(in_degree)[in_degree == 0]
-  order <- character(0)
+  # Per node, the number of distinct in-scope nodes with an edge into it.
+  # The loop below lowers the count once per such node, so parallel edges
+  # count once here.
+  ptr <- index$succ$ptr
+  items <- index$succ$items
+  pair_from <- rep.int(seq_len(n), diff(ptr))
+  live <- in_scope[pair_from] & in_scope[items]
+  in_degree <- tabulate(items[live], nbins = n)
 
-  while (length(queue) > 0) {
-    u <- queue[1]
-    queue <- queue[-1]
-    order <- c(order, u)
-
-    for (v in index$forward[[u]]) {
-      if (v %in% nodes_to_consider) {
-        in_degree[v] <- in_degree[v] - 1L
-        if (in_degree[v] == 0) {
-          queue <- c(queue, v)
+  queue <- integer(length(scope))
+  ready <- scope[in_degree[scope] == 0L]
+  tail <- length(ready)
+  queue[seq_len(tail)] <- ready
+  head <- 1L
+  while (head <= tail) {
+    u <- queue[[head]]
+    head <- head + 1L
+    k <- ptr[[u]]
+    last <- ptr[[u + 1L]] - 1L
+    while (k <= last) {
+      v <- items[[k]]
+      if (in_scope[[v]]) {
+        d <- in_degree[[v]] - 1L
+        in_degree[[v]] <- d
+        if (d == 0L) {
+          tail <- tail + 1L
+          queue[[tail]] <- v
         }
       }
+      k <- k + 1L
     }
   }
 
-  stuck <- setdiff(nodes_to_consider, order)
-  if (length(stuck) > 0) {
-    cycle_nodes <- dagri_nodes_on_cycle(stuck, index)
+  if (tail < length(scope)) {
+    emitted <- logical(n)
+    emitted[queue[seq_len(tail)]] <- TRUE
+    stuck <- scope[!emitted[scope]]
+    cycle_nodes <- node_ids[dagri_nodes_on_cycle(stuck, index)]
     abort_dagri(
       "dagri_error_cycle",
       sprintf(
@@ -282,7 +291,7 @@ dagri_topo_order_impl <- function(graph, subset = NULL, index) {
     )
   }
 
-  order
+  queue
 }
 
 #' Nodes that lie on a cycle
@@ -293,22 +302,97 @@ dagri_topo_order_impl <- function(graph, subset = NULL, index) {
 #' it can reach itself; every in-scope cycle lies inside `stuck`, so the search
 #' stays inside `stuck`. Runs only when a cycle has already been found.
 #'
-#' @param stuck Character vector of node ids Kahn's algorithm did not emit.
-#' @param index Adjacency index from [dagri_adjacency()].
-#' @return The ids in `stuck` that can reach themselves, in `stuck` order.
+#' A node reaches itself inside `stuck` exactly when its strongly connected
+#' component of the subgraph induced by `stuck` has more than one node, or
+#' it has an edge to itself. The components come from one pass of Tarjan's
+#' algorithm, written with explicit stacks so deep graphs cannot overflow
+#' R's call stack.
+#'
+#' @param stuck Integer positions of the nodes Kahn's algorithm did not emit.
+#' @param index Integer index from [dagri_index()].
+#' @return The positions in `stuck` that can reach themselves, in `stuck` order.
 #' @keywords internal
 dagri_nodes_on_cycle <- function(stuck, index) {
-  reaches_itself <- function(start) {
-    seen <- character(0)
-    frontier <- intersect(index$forward[[start]], stuck)
-    while (length(frontier) > 0) {
-      if (start %in% frontier) {
-        return(TRUE)
-      }
-      seen <- union(seen, frontier)
-      frontier <- setdiff(intersect(unlist(index$forward[frontier]), stuck), seen)
+  n <- length(index$node_ids)
+  ptr <- index$succ$ptr
+  items <- index$succ$items
+  in_stuck <- logical(n)
+  in_stuck[stuck] <- TRUE
+
+  order_of <- integer(n) # discovery number, 0 while unvisited
+  low <- integer(n)
+  on_stack <- logical(n)
+  on_cycle <- logical(n)
+  component <- integer(n) # Tarjan's stack of visited, unassigned nodes
+  top <- 0L
+  call_node <- integer(n) # the explicit recursion stack
+  call_next <- integer(n) # next neighbour slot to look at, per frame
+  depth <- 0L
+  counter <- 0L
+
+  for (s in stuck) {
+    if (order_of[[s]] != 0L) {
+      next
     }
-    FALSE
+    counter <- counter + 1L
+    order_of[[s]] <- counter
+    low[[s]] <- counter
+    top <- top + 1L
+    component[[top]] <- s
+    on_stack[[s]] <- TRUE
+    depth <- 1L
+    call_node[[1L]] <- s
+    call_next[[1L]] <- ptr[[s]]
+
+    while (depth > 0L) {
+      u <- call_node[[depth]]
+      k <- call_next[[depth]]
+      if (k < ptr[[u + 1L]]) {
+        call_next[[depth]] <- k + 1L
+        v <- items[[k]]
+        if (!in_stuck[[v]]) {
+          next
+        }
+        if (v == u) {
+          on_cycle[[u]] <- TRUE
+        } else if (order_of[[v]] == 0L) {
+          counter <- counter + 1L
+          order_of[[v]] <- counter
+          low[[v]] <- counter
+          top <- top + 1L
+          component[[top]] <- v
+          on_stack[[v]] <- TRUE
+          depth <- depth + 1L
+          call_node[[depth]] <- v
+          call_next[[depth]] <- ptr[[v]]
+        } else if (on_stack[[v]] && order_of[[v]] < low[[u]]) {
+          low[[u]] <- order_of[[v]]
+        }
+        next
+      }
+
+      # Every neighbour of `u` is done: close its component if it is a root.
+      if (low[[u]] == order_of[[u]]) {
+        first <- top
+        while (component[[first]] != u) {
+          first <- first - 1L
+        }
+        members <- component[first:top]
+        on_stack[members] <- FALSE
+        if (length(members) > 1L) {
+          on_cycle[members] <- TRUE
+        }
+        top <- first - 1L
+      }
+      depth <- depth - 1L
+      if (depth > 0L) {
+        parent <- call_node[[depth]]
+        if (low[[u]] < low[[parent]]) {
+          low[[parent]] <- low[[u]]
+        }
+      }
+    }
   }
-  stuck[vapply(stuck, reaches_itself, logical(1))]
+
+  stuck[on_cycle[stuck]]
 }

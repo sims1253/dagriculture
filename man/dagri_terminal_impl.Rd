@@ -9,7 +9,7 @@ dagri_terminal_impl(scoped_targets, index)
 \arguments{
 \item{scoped_targets}{Character vector of node ids (a target closure).}
 
-\item{index}{Adjacency index from \code{\link[=dagri_adjacency]{dagri_adjacency()}}.}
+\item{index}{Integer index from \code{\link[=dagri_index]{dagri_index()}}.}
 }
 \value{
 Character vector of terminal node ids.

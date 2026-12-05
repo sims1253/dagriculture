@@ -68,11 +68,180 @@ dagri_validate_graph <- function(graph) {
     )
   }
 
-  # Referential integrity (edge -> node). The editing API prevents
-  # dangling edges, but graphs deserialized from JSON bypass it, so this guards
-  # the same threat model as the cycle check in dagri_topo_order().
+  # Referential integrity (edge -> node, gate -> edge). The editing API
+  # prevents dangling references, but graphs deserialized from JSON bypass
+  # it, so this guards the same threat model as the cycle check in
+  # dagri_topo_order(). Every public call runs this, so the common case is
+  # checked in one vectorised pass. When that pass fails, a second
+  # vectorised pass marks the records that could fail the per-record checks,
+  # and only those go through them, in storage order: every other record is
+  # one the per-record checks accept, so the first record they refuse is the
+  # first offending record, and the error is the one the per-record loop
+  # over all records would raise.
   node_ids <- names(graph$nodes)
-  for (e in graph$edges) {
+  if (!dagri_edges_look_valid(graph$edges, node_ids)) {
+    dagri_validate_edge_records(graph$edges[dagri_suspect_edges(graph$edges, node_ids)], node_ids)
+  }
+  edge_ids <- names(graph$edges)
+  if (!dagri_gates_look_valid(graph$gates, edge_ids)) {
+    suspect <- dagri_suspect_records(graph$gates, "edge_id", edge_ids)$suspect
+    dagri_validate_gate_records(graph$gates[suspect], edge_ids)
+  }
+
+  invisible(graph)
+}
+
+# TRUE when a character vector contains any "bytes"-encoded entry (which makes
+# vectorised match() / == throw when mixed with UTF-8 strings).
+dagri_has_bytes_encoding <- function(x) {
+  is.character(x) && any(Encoding(x) == "bytes")
+}
+
+# Pull one field from every record as a plain character vector, or NULL when
+# any record lacks it or holds anything other than a plain unclassed non-NA,
+# non-"bytes" scalar string. `.subset2()` matches the field name exactly and
+# skips method dispatch; a record that only has the field under a longer name
+# (which `$` would partially match), that is an object (whose class may define
+# its own `$`), or whose field is classed or "bytes"-encoded yields NULL here,
+# so the caller falls back to code that handles it as the base did.
+dagri_record_strings <- function(records, field) {
+  if (length(records) == 0L) {
+    return(character(0))
+  }
+  if (
+    !all(vapply(records, is.list, logical(1), USE.NAMES = FALSE)) ||
+      any(vapply(records, is.object, logical(1), USE.NAMES = FALSE))
+  ) {
+    return(NULL)
+  }
+  got <- lapply(records, .subset2, field)
+  if (
+    any(vapply(got, is.object, logical(1), USE.NAMES = FALSE)) ||
+      !all(vapply(got, is.character, logical(1), USE.NAMES = FALSE)) ||
+      !all(lengths(got, use.names = FALSE) == 1L)
+  ) {
+    return(NULL)
+  }
+  out <- unlist(got, use.names = FALSE)
+  if (anyNA(out) || any(Encoding(out) == "bytes")) {
+    return(NULL)
+  }
+  out
+}
+
+# TRUE when every edge is a list with plain single-string `from`/`to` that
+# name existing nodes and differ from each other, and `node_ids` contains no
+# "bytes"-encoded strings. FALSE means "look closer", not "invalid":
+# dagri_validate_edge_records() makes the decision then.
+dagri_edges_look_valid <- function(edges, node_ids) {
+  if (length(edges) == 0) {
+    return(TRUE)
+  }
+  if (dagri_has_bytes_encoding(node_ids)) {
+    return(FALSE)
+  }
+  from <- dagri_record_strings(edges, "from")
+  to <- dagri_record_strings(edges, "to")
+  if (is.null(from) || is.null(to)) {
+    return(FALSE)
+  }
+  !anyNA(match(from, node_ids)) && !anyNA(match(to, node_ids)) && !any(from == to)
+}
+
+# TRUE when every gate is a list with a plain single-string `edge_id` naming
+# an existing edge, and `edge_ids` contains no "bytes"-encoded strings. FALSE
+# hands over to dagri_validate_gate_records().
+dagri_gates_look_valid <- function(gates, edge_ids) {
+  if (length(gates) == 0) {
+    return(TRUE)
+  }
+  if (dagri_has_bytes_encoding(edge_ids)) {
+    return(FALSE)
+  }
+  gate_edges <- dagri_record_strings(gates, "edge_id")
+  !is.null(gate_edges) && !anyNA(match(gate_edges, edge_ids))
+}
+
+# Extract `field` from every plain list record (exact `.subset2()` first, then
+# base partial-matching `[[, exact = FALSE` where exact lookup yields NULL).
+# Returns `values` (character vector, NA where a record is not a plain list or
+# its extracted value is not a plain unclassed non-NA, non-"bytes" scalar
+# string) and `plain` (logical vector marking verified plain-string entries).
+# Linear in length(records).
+dagri_extract_plain_strings <- function(records, field) {
+  n <- length(records)
+  values <- rep(NA_character_, n)
+  plain <- logical(n)
+  if (n == 0L) {
+    return(list(values = values, plain = plain))
+  }
+  lists <- which(
+    vapply(records, is.list, logical(1), USE.NAMES = FALSE) &
+      !vapply(records, is.object, logical(1), USE.NAMES = FALSE)
+  )
+  if (length(lists) == 0L) {
+    return(list(values = values, plain = plain))
+  }
+  got <- lapply(records[lists], .subset2, field)
+  missing <- vapply(got, is.null, logical(1), USE.NAMES = FALSE)
+  if (any(missing) && !isTRUE(getOption("warnPartialMatchDollar"))) {
+    got[missing] <- lapply(records[lists[missing]], `[[`, field, exact = FALSE)
+  }
+  plain_char <- !vapply(got, is.object, logical(1), USE.NAMES = FALSE) &
+    vapply(got, is.character, logical(1), USE.NAMES = FALSE)
+  if (any(plain_char)) {
+    cand_idx <- which(plain_char)
+    single <- lengths(got[cand_idx], use.names = FALSE) == 1L
+    if (any(single)) {
+      hit_idx <- cand_idx[single]
+      vals <- unlist(got[hit_idx], use.names = FALSE)
+      ok <- !is.na(vals) & Encoding(vals) != "bytes"
+      if (any(ok)) {
+        hit <- lists[hit_idx[ok]]
+        values[hit] <- vals[ok]
+        plain[hit] <- TRUE
+      }
+    }
+  }
+  list(values = values, plain = plain)
+}
+
+# Which records the fast check cannot vouch for: anything but a plain list
+# (not an object) whose `fields` are plain unclassed non-NA, non-"bytes"
+# single strings found in `keys` (when `keys` itself has no "bytes"-encoded
+# entries). Returns the logical `suspect` vector and the field values (NA
+# where a value is not a verified plain string). Linear in the number of
+# records, including when fields are resolved by partial matching.
+dagri_suspect_records <- function(records, fields, keys) {
+  n <- length(records)
+  if (dagri_has_bytes_encoding(keys)) {
+    return(list(
+      suspect = rep(TRUE, n),
+      values = lapply(fields, function(field) rep(NA_character_, n))
+    ))
+  }
+  suspect <- logical(n)
+  values <- lapply(fields, function(field) {
+    dagri_extract_plain_strings(records, field)$values
+  })
+  for (value in values) {
+    suspect <- suspect | is.na(value) | is.na(match(value, keys))
+  }
+  list(suspect = suspect, values = values)
+}
+
+# Edges the fast check cannot vouch for, as dagri_suspect_records(), plus
+# self-loops.
+dagri_suspect_edges <- function(edges, node_ids) {
+  check <- dagri_suspect_records(edges, c("from", "to"), node_ids)
+  same <- check$values[[1]] == check$values[[2]]
+  check$suspect | (!is.na(same) & same)
+}
+
+# Per-edge structural checks, in storage order, so the first offending edge
+# is the one reported.
+dagri_validate_edge_records <- function(edges, node_ids) {
+  for (e in edges) {
     if (!is.list(e) || is.null(e$from) || is.null(e$to)) {
       abort_dagri(
         "dagri_error_invalid_argument",
@@ -93,10 +262,12 @@ dagri_validate_graph <- function(graph) {
     }
     dagri_validate_not_self_loop(e)
   }
+  invisible(edges)
+}
 
-  # Referential integrity (gate -> edge).
-  edge_ids <- names(graph$edges)
-  for (g in graph$gates) {
+# Per-gate structural checks, in storage order.
+dagri_validate_gate_records <- function(gates, edge_ids) {
+  for (g in gates) {
     if (!is.list(g) || is.null(g$edge_id)) {
       abort_dagri(
         "dagri_error_invalid_argument",
@@ -111,8 +282,7 @@ dagri_validate_graph <- function(graph) {
       )
     }
   }
-
-  invisible(graph)
+  invisible(gates)
 }
 
 #' Refuse an edge from a node to itself

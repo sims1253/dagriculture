@@ -2,7 +2,7 @@
 % Please edit documentation in R/graph_index.R
 \name{dagri_adjacency}
 \alias{dagri_adjacency}
-\title{Build the internal adjacency index for a graph}
+\title{Build the internal adjacency maps for a graph}
 \usage{
 dagri_adjacency(graph)
 }
@@ -15,9 +15,8 @@ A named list with components \code{forward}, \code{reverse},
 and \code{pending_gate_ids_by_edge} (a named list keyed by edge id).
 }
 \description{
-Performs one pass over \code{graph$edges} and one over \code{graph$gates} and
-returns five named lists (each initialized to \code{character(0)} entries so no
-NULL-guarding is needed):
+Validates \code{graph} and returns its index as five named lists keyed by id,
+each entry initialised to \code{character(0)}:
 }
 \details{
 \itemize{
@@ -33,9 +32,7 @@ keyed by every node id
 edge in gate insertion order, keyed by every edge id
 }
 
-The index is derived per call and is never stored on the graph, so the
-pure-value, immutable public API is unchanged. Internals that previously
-re-scanned the full edge or gate lists per lookup instead index into these
-pre-built maps.
+This is a readable view of \code{\link[=dagri_index]{dagri_index()}}, which the traversals use
+directly.
 }
 \keyword{internal}

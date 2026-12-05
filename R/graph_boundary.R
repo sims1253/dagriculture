@@ -167,36 +167,57 @@ dagri_edge_map <- function(edges) {
 #'   <value>)`; an empty named list when `include_values` is `FALSE`).
 #' @keywords internal
 dagri_diff_records <- function(before_map, after_map, common_ids, fields, include_values) {
-  changed_ids <- character(0)
+  # Records by position, found once: `[[id]]` would scan the names per id.
+  # Empty and NA keys cannot be resolved by `[[` (which returns NULL), so
+  # mask them to NA_integer_ to preserve base `[[` semantics.
+  before_pos <- match(common_ids, names(before_map))
+  after_pos <- match(common_ids, names(after_map))
+  unresolvable <- is.na(common_ids) | !nzchar(common_ids)
+  if (any(unresolvable)) {
+    before_pos[unresolvable] <- NA_integer_
+    after_pos[unresolvable] <- NA_integer_
+  }
+  before_records <- before_map[before_pos]
+  after_records <- after_map[after_pos]
+
+  differing <- .mapply(
+    function(before_record, after_record) {
+      # Identical records differ in no field; most records are unchanged.
+      if (identical(before_record, after_record)) {
+        return(character(0))
+      }
+      fields[
+        !vapply(
+          fields,
+          function(field) identical(before_record[[field]], after_record[[field]]),
+          logical(1)
+        )
+      ]
+    },
+    list(before_records, after_records),
+    NULL
+  )
+  changed <- lengths(differing) > 0
+  changed_ids <- as.character(common_ids[changed])
+
   changed_values <- stats::setNames(list(), character(0))
-
-  for (id in common_ids) {
-    before_record <- before_map[[id]]
-    after_record <- after_map[[id]]
-
-    differing <- fields[
-      !vapply(
-        fields,
-        function(field) identical(before_record[[field]], after_record[[field]]),
-        logical(1)
-      )
-    ]
-    if (length(differing) == 0) {
-      next
-    }
-
-    changed_ids <- c(changed_ids, id)
-    if (include_values) {
-      changed_values[[id]] <- stats::setNames(
-        lapply(
-          differing,
-          function(field) {
-            list(before = before_record[[field]], after = after_record[[field]])
-          }
-        ),
-        differing
-      )
-    }
+  if (include_values && any(changed)) {
+    changed_values <- .mapply(
+      function(before_record, after_record, fields_changed) {
+        stats::setNames(
+          lapply(
+            fields_changed,
+            function(field) {
+              list(before = before_record[[field]], after = after_record[[field]])
+            }
+          ),
+          fields_changed
+        )
+      },
+      list(before_records[changed], after_records[changed], differing[changed]),
+      NULL
+    )
+    names(changed_values) <- changed_ids
   }
 
   list(changed_ids = changed_ids, values = changed_values)

@@ -15,7 +15,7 @@ plan's target closure).}
 
 \item{external_blocked}{Named list from \code{\link[=dagri_external_blocked]{dagri_external_blocked()}}.}
 
-\item{index}{Adjacency index from \code{\link[=dagri_adjacency]{dagri_adjacency()}}.}
+\item{index}{Integer index from \code{\link[=dagri_index]{dagri_index()}}.}
 }
 \value{
 A named list keyed by node id, in \code{topo_order} order; each entry is

@@ -3,6 +3,58 @@
 This release covers all changes since 0.1.6. Version 0.2.0 was never
 released; its changes are listed here.
 
+## Performance
+
+- **Graph validation is linear:** the editing functions, the getters and
+  queries, `dagri_topo_order()`, `dagri_recompute_state()`, `dagri_plan()`,
+  `dagri_terminal()`, `dagri_mermaid()`, `dagri_graph_diff()` and the
+  `dagri_*_df()` accessors check the graph's references before they read it.
+  That check cost time and memory proportional to nodes times edges; it is now
+  proportional to nodes plus edges for plain-string references (including on
+  invalid graphs and partially matched plain-string fields), falling back per
+  record only for hand-assembled non-plain-character, classed, or `"bytes"`-encoded
+  references.
+- **Traversal, ordering and planning are linear:** `dagri_ancestors()`,
+  `dagri_descendants()`, `dagri_has_path()`, the cycle check in
+  `dagri_add_edge()`, `dagri_topo_order()` and its cycle report,
+  `dagri_recompute_state()`, `dagri_terminal()`, `dagri_plan()`,
+  `dagri_mermaid()`, `dagri_graph_diff()` and `dagri_remove_node()` on a node
+  with many gated edges looked records up by name or grew their results one
+  element at a time; they now work on integer positions. `dagri_graph_diff()`
+  still sorts the edge ids, as `dagri_edge_ids()` and `dagri_order_edges()`
+  do.
+- On a 10 000-node chain, measured on a busy machine (before -> after):
+  `dagri_add_node()` 21 s -> 59 ms, `dagri_topo_order()` > 30 s -> 0.14 s,
+  `dagri_ancestors()` > 30 s -> 0.12 s; `dagri_plan()` takes 61 ms on
+  1 000 nodes (30 s before) and 0.9 s on 10 000.
+- Building a graph with one `dagri_add_node()` or `dagri_add_edge()` call per
+  element still takes time proportional to the graph per call, because each
+  call validates the whole graph: a 1 000-node chain builds in about 2.4 s
+  instead of about 3 minutes, a 10 000-node chain in about 5 minutes.
+
+## Behavior changes
+
+Results and errors are unchanged for well-formed graphs built with the editing
+API, apart from the invalid-UTF-8 callback ordering note below. A graph
+assembled or loaded by other means can pass `dagri_validate_graph()` while
+being malformed in ways the validator does not check; for these the results
+now differ:
+
+- An edge whose `from` or `to` holds two or more node ids still makes the
+  traversal and planning functions fail, but with R's "values must be
+  length 1" error instead of "subscript out of bounds".
+- On a hand-assembled graph where an edge's `from` or `to` is a numeric index
+  (for example `1L`), it is now coerced to character (`"1"`) rather than
+  indexing `graph$nodes` by position.
+- A gate whose `edge_id` is a factor now attaches to the edge it names in both
+  state derivation and `dagri_mermaid()` rendering; before, both attached it
+  to the edge at the factor's integer code. `plan$pending_gates` is unchanged.
+- A node key in one encoding and an equal edge endpoint in another now
+  yield the key's encoding in results; the strings are equal.
+- When a node label is invalid UTF-8 and the `node_class` callback of
+  `dagri_mermaid()` also fails, the callback's error now comes first; the
+  callbacks run in the same order as before.
+
 ## Breaking changes
 
 - Minimum R version raised to 4.4.0; `%||%` relies on base R, which provides
