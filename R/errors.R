@@ -72,15 +72,20 @@ dagri_validate_graph <- function(graph) {
   # prevents dangling references, but graphs deserialized from JSON bypass
   # it, so this guards the same threat model as the cycle check in
   # dagri_topo_order(). Every public call runs this, so the common case is
-  # checked in one vectorised pass; anything unusual falls through to the
-  # per-record loops, which name the first offending record.
+  # checked in one vectorised pass. When that pass fails, a second
+  # vectorised pass marks the records that could fail the per-record checks,
+  # and only those go through them, in storage order: every other record is
+  # one the per-record checks accept, so the first record they refuse is the
+  # first offending record, and the error is the one the per-record loop
+  # over all records would raise.
   node_ids <- names(graph$nodes)
   if (!dagri_edges_look_valid(graph$edges, node_ids)) {
-    dagri_validate_edge_records(graph$edges, node_ids)
+    dagri_validate_edge_records(graph$edges[dagri_suspect_edges(graph$edges, node_ids)], node_ids)
   }
   edge_ids <- names(graph$edges)
   if (!dagri_gates_look_valid(graph$gates, edge_ids)) {
-    dagri_validate_gate_records(graph$gates, edge_ids)
+    suspect <- dagri_suspect_records(graph$gates, "edge_id", edge_ids)$suspect
+    dagri_validate_gate_records(graph$gates[suspect], edge_ids)
   }
 
   invisible(graph)
@@ -124,6 +129,34 @@ dagri_gates_look_valid <- function(gates, edge_ids) {
   }
   gate_edges <- dagri_record_strings(gates, "edge_id")
   !is.null(gate_edges) && !anyNA(gate_edges) && !anyNA(match(gate_edges, edge_ids))
+}
+
+# Which records the fast check cannot vouch for: anything but a list whose
+# `fields` are single non-NA strings found in `keys`. Returns the logical
+# `suspect` vector and the field values (NA where a value is not a single
+# string). Linear in the number of records.
+dagri_suspect_records <- function(records, fields, keys) {
+  suspect <- !vapply(records, is.list, logical(1), USE.NAMES = FALSE)
+  lists <- which(!suspect)
+  values <- lapply(fields, function(field) {
+    value <- rep(NA_character_, length(records))
+    got <- lapply(records[lists], .subset2, field)
+    single <- lengths(got) == 1L & vapply(got, is.character, logical(1), USE.NAMES = FALSE)
+    value[lists[single]] <- unlist(got[single], use.names = FALSE)
+    value
+  })
+  for (value in values) {
+    suspect <- suspect | is.na(value) | is.na(match(value, keys))
+  }
+  list(suspect = suspect, values = values)
+}
+
+# Edges the fast check cannot vouch for, as dagri_suspect_records(), plus
+# self-loops.
+dagri_suspect_edges <- function(edges, node_ids) {
+  check <- dagri_suspect_records(edges, c("from", "to"), node_ids)
+  same <- check$values[[1]] == check$values[[2]]
+  check$suspect | (!is.na(same) & same)
 }
 
 # Per-edge structural checks, in storage order, so the first offending edge

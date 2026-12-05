@@ -30,6 +30,34 @@ describe("dagri_validate_graph() matches the per-record reference", {
   })
 })
 
+describe("dagri_validate_graph() reports the record the original loop reports", {
+  it("finds the first bad record wherever it is, past unusual valid records", {
+    set.seed(31)
+    for (trial in seq_len(200)) {
+      graph <- ref_random_graph(sample(5:30, 1), sample(10:40, 1), decorate = 0.3)
+      for (k in sample(seq_along(graph$edges), sample(1:3, 1))) {
+        graph$edges[[k]]$from <- switch(
+          sample(c("factor", "named", "dangling", "loop", "null"), 1),
+          factor = factor(graph$edges[[k]]$from),
+          named = c(src = graph$edges[[k]]$from),
+          dangling = "ghost",
+          loop = graph$edges[[k]]$to,
+          null = NULL
+        )
+      }
+      if (length(graph$gates) > 0 && stats::runif(1) < 0.5) {
+        q <- sample(seq_along(graph$gates), 1)
+        graph$gates[[q]]$edge_id <- sample(list("ghost", NULL, factor(names(graph$edges)[[1]])), 1)[[1]]
+      }
+      expect_identical(
+        ref_outcome(dagri_validate_graph(graph)),
+        ref_outcome(ref_validate_references(graph)),
+        info = paste("trial", trial)
+      )
+    }
+  })
+})
+
 describe("the adjacency index matches the original edge-by-edge build", {
   it("builds identical maps on random graphs", {
     for (graph in ref_graph_batch(101)) {

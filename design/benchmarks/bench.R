@@ -238,6 +238,53 @@ operations <- function() {
   )
 }
 
+# Invalid graphs for the validator's error paths: one bad record of each kind
+# the validator reports, placed first, in the middle, or last in its list.
+# Each operation validates one of them and catches the error.
+invalid_kinds <- c(
+  "malformed_edge", "missing_from", "dangling_from", "dangling_to", "self_loop",
+  "malformed_gate", "dangling_gate"
+)
+invalid_positions <- c("first", "middle", "last")
+
+damage <- function(g, kind, position) {
+  pick <- function(n) switch(position, first = 1L, middle = (n + 1L) %/% 2L, last = n)
+  if (kind %in% c("malformed_gate", "dangling_gate")) {
+    k <- pick(length(g$gates))
+    if (kind == "malformed_gate") {
+      g$gates[[k]]$edge_id <- NULL
+    } else {
+      g$gates[[k]]$edge_id <- "no_such_edge"
+    }
+    return(g)
+  }
+  k <- pick(length(g$edges))
+  switch(
+    kind,
+    malformed_edge = g$edges[[k]] <- c(from = "n1", to = "n2"),
+    missing_from = g$edges[[k]]$from <- NULL,
+    dangling_from = g$edges[[k]]$from <- "no_such_node",
+    dangling_to = g$edges[[k]]$to <- "no_such_node",
+    self_loop = g$edges[[k]]$to <- g$edges[[k]]$from
+  )
+  g
+}
+
+error_operations <- function() {
+  ops <- list()
+  for (kind in invalid_kinds) {
+    for (position in invalid_positions) {
+      local({
+        key <- paste(kind, position, sep = "_")
+        ops[[paste0("reject_", key)]] <<- function(ctx) {
+          tryCatch(ns$dagri_validate_graph(ctx$invalid[[key]]), error = function(e) e)
+        }
+      })
+    }
+  }
+  ops
+}
+
 make_context <- function(g) {
   ids <- names(g$nodes)
   n <- length(ids)
@@ -269,6 +316,12 @@ make_context <- function(g) {
     tail = tail,
     holds = stats::setNames(list("hold"), ids[[2]])
   )
+  ctx$invalid <- list()
+  for (kind in invalid_kinds) {
+    for (position in invalid_positions) {
+      ctx$invalid[[paste(kind, position, sep = "_")]] <- damage(g, kind, position)
+    }
+  }
   # Stored states for the readers dagri_eligible() and dagri_blocked(), set
   # directly so that preparing the input does not run dagri_recompute_state().
   ctx$g_state <- g
@@ -363,7 +416,7 @@ add_row <- function(shape, n, e, op, res, status) {
   utils::flush.console()
 }
 
-ops <- operations()
+ops <- c(operations(), error_operations())
 ops <- ops[grepl(op_filter, names(ops))]
 
 for (shape in shapes) {
