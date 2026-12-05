@@ -385,6 +385,29 @@ describe("named and attributed values pass through as they did before", {
     )
   })
 
+  it("looks a gate's edge up as the original did when its reference is not a string", {
+    set.seed(911)
+    for (graph in ref_graph_batch(912)) {
+      if (length(graph$gates) == 0) {
+        next
+      }
+      q <- sample(seq_along(graph$gates), 1)
+      graph$gates[[q]]$edge_id <- factor(graph$gates[[q]]$edge_id)
+      # The pending-gate list follows the base exactly. Node states do not:
+      # the base's index attached such a gate to the edge at the factor's
+      # integer code, and the index now attaches it to the edge it names (a
+      # declared difference).
+      expect_identical(
+        ref_outcome(dagri_plan(graph)$pending_gates),
+        ref_outcome(ref_plan(graph)$pending_gates)
+      )
+      expect_identical(
+        ref_outcome(dagriculture:::dagri_pending_gates(graph)),
+        ref_outcome(ref_pending_gates(graph, names(graph$nodes)))
+      )
+    }
+  })
+
   it("treats decorated id arguments as the original implementations did", {
     set.seed(909)
     for (graph in ref_graph_batch(910)) {

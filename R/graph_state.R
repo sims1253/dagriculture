@@ -362,27 +362,36 @@ dagri_pending_gates <- function(graph, targets = NULL, index = NULL) {
 # Ids of the pending gates whose edge points into `scoped_targets`, in gate
 # insertion order. The loop is the original one, record for record: the same
 # `status != "pending"` test, the same missing-edge error, and `c()` to
-# collect the ids, so their names survive. Only the two lookups are new: the
-# gate's edge by position instead of by name, and scope membership through a
-# logical vector instead of `%in%` over the closure.
+# collect the ids, so their names survive. Only the lookups are new. When
+# every gate's `edge_id` is a single string, all of them are matched against
+# the edge names at once and scope is a logical vector; otherwise each gate
+# takes the original `graph$edges[[gate$edge_id]]` and `%in%` lookups.
 dagri_pending_gates_impl <- function(graph, scoped_targets, index) {
   if (length(scoped_targets) == 0 || length(graph$gates) == 0) {
     return(character(0))
   }
 
+  gates <- graph$gates
+  gate_edge_ids <- dagri_record_strings(gates, "edge_id")
+  edge_at <- if (is.null(gate_edge_ids)) NULL else match(gate_edge_ids, index$edge_ids)
   in_scope <- logical(length(index$node_ids))
   in_scope[match(scoped_targets, index$node_ids)] <- TRUE
-  edges <- graph$edges
 
-  pending_gates <- vector("list", length(graph$gates))
+  pending_gates <- vector("list", length(gates))
   k <- 0L
-  for (gate in graph$gates) {
+  for (i in seq_along(gates)) {
+    gate <- gates[[i]]
     if (gate$status != "pending") {
       next
     }
 
-    at <- match(gate$edge_id, index$edge_ids)
-    if (is.na(at)) {
+    if (is.null(edge_at)) {
+      edge <- graph$edges[[gate$edge_id]]
+      found <- !is.null(edge)
+    } else {
+      found <- !is.na(edge_at[[i]])
+    }
+    if (!found) {
       abort_dagri(
         "dagri_error_not_found",
         sprintf("Missing edge: %s.", gate$edge_id),
@@ -390,7 +399,12 @@ dagri_pending_gates_impl <- function(graph, scoped_targets, index) {
       )
     }
 
-    if (in_scope[[index$edge_to[[at]]]]) {
+    targeted <- if (is.null(edge_at)) {
+      edge$to %in% scoped_targets
+    } else {
+      in_scope[[index$edge_to[[edge_at[[i]]]]]]
+    }
+    if (targeted) {
       k <- k + 1L
       pending_gates[k] <- list(gate$id)
     }
