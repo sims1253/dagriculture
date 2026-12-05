@@ -18,13 +18,13 @@
   still sorts the edge ids, as `dagri_edge_ids()` and `dagri_order_edges()`
   do.
 - On a 10 000-node chain, measured on a busy machine (before -> after):
-  `dagri_add_node()` 14 s -> 57 ms, `dagri_topo_order()` > 30 s -> 0.14 s,
-  `dagri_ancestors()` > 30 s -> 0.14 s, `dagri_plan()` on 1 000 nodes
-  20 s -> 76 ms. A 100 000-node chain plans in about 3 s.
+  `dagri_add_node()` 21 s -> 59 ms, `dagri_topo_order()` > 30 s -> 0.14 s,
+  `dagri_ancestors()` > 30 s -> 0.12 s; `dagri_plan()` takes 61 ms on
+  1 000 nodes (30 s before) and 0.9 s on 10 000.
 - Building a graph with one `dagri_add_node()` or `dagri_add_edge()` call per
   element still takes time proportional to the graph per call, because each
-  call validates the whole graph: a 1 000-node chain builds in about 11 s
-  instead of about 5 minutes.
+  call validates the whole graph: a 1 000-node chain builds in about 2.4 s
+  instead of about 3 minutes, a 10 000-node chain in about 5 minutes.
 
 ## Behavior changes
 
