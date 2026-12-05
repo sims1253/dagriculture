@@ -177,14 +177,35 @@ dagri_remove_node <- function(graph, id) {
 }
 
 # Names of the gates whose `edge_id` is one of `edge_ids`, in storage order.
-# One match() of all gate references against `edge_ids`; gates whose
-# references are not all single strings take the per-gate `%in%` test.
+# One match() of all plain-string gate references (including partial-match
+# plain lists) against `edge_ids`; only individual non-plain records take the
+# per-gate `%in%` test.
 dagri_gates_on_edges <- function(gates, edge_ids) {
-  gate_edges <- dagri_record_strings(gates, "edge_id")
-  if (is.null(gate_edges)) {
+  if (length(gates) == 0L) {
+    return(names(gates))
+  }
+  if (dagri_has_bytes_encoding(edge_ids)) {
     return(names(Filter(function(gate) gate$edge_id %in% edge_ids, gates)))
   }
-  names(gates)[match(gate_edges, edge_ids, nomatch = 0L) > 0L]
+  gate_edges <- dagri_record_strings(gates, "edge_id")
+  if (!is.null(gate_edges)) {
+    return(names(gates)[match(gate_edges, edge_ids, nomatch = 0L) > 0L])
+  }
+  extracted <- dagri_extract_plain_strings(gates, "edge_id")
+  hit <- logical(length(gates))
+  if (any(extracted$plain)) {
+    hit[extracted$plain] <- match(extracted$values[extracted$plain], edge_ids, nomatch = 0L) > 0L
+  }
+  slow <- which(!extracted$plain)
+  if (length(slow) > 0L) {
+    hit[slow] <- vapply(
+      gates[slow],
+      function(gate) isTRUE(gate$edge_id %in% edge_ids),
+      logical(1),
+      USE.NAMES = FALSE
+    )
+  }
+  names(gates)[hit]
 }
 
 #' Add an edge to a dagriculture graph

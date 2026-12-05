@@ -447,6 +447,26 @@ describe("records that are objects take the path that reads fields with `$`", {
     expect_identical(ref_outcome(dagri_topo_order(graph)), ref_outcome(ref_topo_order(graph)))
     expect_identical(ref_outcome(dagri_plan(graph)), ref_outcome(ref_plan(graph)))
   })
+
+  it("handles partial-match gate `edge_id` in validation, planning, and node removal", {
+    g <- dagri_graph(dagri_registry(dagri_kind("k"))) |>
+      dagri_add_node("a", "k") |>
+      dagri_add_node("b", "k") |>
+      dagri_add_edge("a", "b", id = "e1") |>
+      dagri_add_gate("e1", id = "q1") |>
+      dagri_add_gate("e1", id = "q2")
+    g$gates[["q1"]]$edge_identifier <- g$gates[["q1"]]$edge_id
+    g$gates[["q1"]]$edge_id <- NULL
+    expect_identical(
+      ref_outcome(dagri_validate_graph(g)),
+      ref_outcome(ref_validate_references(g))
+    )
+    expect_identical(ref_outcome(dagri_plan(g)), ref_outcome(ref_plan(g)))
+    expect_identical(
+      ref_outcome(dagri_remove_node(g, "a")),
+      ref_outcome(ref_remove_node(g, "a"))
+    )
+  })
 })
 
 describe("named and attributed values pass through as they did before", {

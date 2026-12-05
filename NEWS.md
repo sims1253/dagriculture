@@ -7,7 +7,10 @@
   `dagri_terminal()`, `dagri_mermaid()`, `dagri_graph_diff()` and the
   `dagri_*_df()` accessors check the graph's references before they read it.
   That check cost time and memory proportional to nodes times edges; it is now
-  proportional to nodes plus edges, also when it refuses an invalid graph.
+  proportional to nodes plus edges for plain-string references (including on
+  invalid graphs and partially matched plain-string fields), falling back per
+  record only for hand-assembled non-plain-character, classed, or `"bytes"`-encoded
+  references.
 - **Traversal, ordering and planning are linear:** `dagri_ancestors()`,
   `dagri_descendants()`, `dagri_has_path()`, the cycle check in
   `dagri_add_edge()`, `dagri_topo_order()` and its cycle report,

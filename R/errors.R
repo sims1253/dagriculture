@@ -162,12 +162,52 @@ dagri_gates_look_valid <- function(gates, edge_ids) {
   !is.null(gate_edges) && !anyNA(match(gate_edges, edge_ids))
 }
 
+# Extract `field` from every plain list record (exact `.subset2()` first, then
+# base partial-matching `[[, exact = FALSE` where exact lookup yields NULL).
+# Returns `values` (character vector, NA where a record is not a plain list or
+# its extracted value is not a plain unclassed non-NA, non-"bytes" scalar
+# string) and `plain` (logical vector marking verified plain-string entries).
+# Linear in length(records).
+dagri_extract_plain_strings <- function(records, field) {
+  n <- length(records)
+  values <- rep(NA_character_, n)
+  plain <- logical(n)
+  if (n == 0L) {
+    return(list(values = values, plain = plain))
+  }
+  lists <- which(
+    vapply(records, is.list, logical(1), USE.NAMES = FALSE) &
+      !vapply(records, is.object, logical(1), USE.NAMES = FALSE)
+  )
+  if (length(lists) == 0L) {
+    return(list(values = values, plain = plain))
+  }
+  got <- lapply(records[lists], .subset2, field)
+  missing <- vapply(got, is.null, logical(1), USE.NAMES = FALSE)
+  if (any(missing)) {
+    got[missing] <- lapply(records[lists[missing]], `[[`, field, exact = FALSE)
+  }
+  is_plain <- lengths(got) == 1L &
+    vapply(got, is.character, logical(1), USE.NAMES = FALSE) &
+    !vapply(got, is.object, logical(1), USE.NAMES = FALSE)
+  if (any(is_plain)) {
+    vals <- unlist(got[is_plain], use.names = FALSE)
+    ok <- !is.na(vals) & Encoding(vals) != "bytes"
+    if (any(ok)) {
+      hit <- lists[is_plain][ok]
+      values[hit] <- vals[ok]
+      plain[hit] <- TRUE
+    }
+  }
+  list(values = values, plain = plain)
+}
+
 # Which records the fast check cannot vouch for: anything but a plain list
 # (not an object) whose `fields` are plain unclassed non-NA, non-"bytes"
 # single strings found in `keys` (when `keys` itself has no "bytes"-encoded
 # entries). Returns the logical `suspect` vector and the field values (NA
 # where a value is not a verified plain string). Linear in the number of
-# records.
+# records, including when fields are resolved by partial matching.
 dagri_suspect_records <- function(records, fields, keys) {
   n <- length(records)
   if (dagri_has_bytes_encoding(keys)) {
@@ -176,26 +216,9 @@ dagri_suspect_records <- function(records, fields, keys) {
       values = lapply(fields, function(field) rep(NA_character_, n))
     ))
   }
-  suspect <- !vapply(records, is.list, logical(1), USE.NAMES = FALSE) |
-    vapply(records, is.object, logical(1), USE.NAMES = FALSE)
-  lists <- which(!suspect)
+  suspect <- logical(n)
   values <- lapply(fields, function(field) {
-    value <- rep(NA_character_, n)
-    if (length(lists) == 0L) {
-      return(value)
-    }
-    got <- lapply(records[lists], .subset2, field)
-    plain <- lengths(got) == 1L &
-      vapply(got, is.character, logical(1), USE.NAMES = FALSE) &
-      !vapply(got, is.object, logical(1), USE.NAMES = FALSE)
-    if (any(plain)) {
-      vals <- unlist(got[plain], use.names = FALSE)
-      ok <- !is.na(vals) & Encoding(vals) != "bytes"
-      if (any(ok)) {
-        value[lists[plain][ok]] <- vals[ok]
-      }
-    }
-    value
+    dagri_extract_plain_strings(records, field)$values
   })
   for (value in values) {
     suspect <- suspect | is.na(value) | is.na(match(value, keys))

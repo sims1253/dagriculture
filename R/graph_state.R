@@ -362,20 +362,39 @@ dagri_pending_gates <- function(graph, targets = NULL, index = NULL) {
 # Ids of the pending gates whose edge points into `scoped_targets`, in gate
 # insertion order. The loop is the original one, record for record: the same
 # `status != "pending"` test, the same missing-edge error, and `c()` to
-# collect the ids, so their names survive. Only the lookups are new. When
-# every gate's `edge_id` is a single string, all of them are matched against
-# the edge names at once and scope is a logical vector; otherwise each gate
-# takes the original `graph$edges[[gate$edge_id]]` and `%in%` lookups.
+# collect the ids, so their names survive. Only the lookups are new. Every
+# gate whose `edge_id` resolves to a plain non-empty string (including via
+# partial matching on plain lists) is matched against the edge names in one
+# vectorised pass and tested against a logical scope vector; only individual
+# gates with non-plain references take `graph$edges[[gate$edge_id]]` and `%in%`.
 dagri_pending_gates_impl <- function(graph, scoped_targets, index) {
   if (length(scoped_targets) == 0 || length(graph$gates) == 0) {
     return(character(0))
   }
 
   gates <- graph$gates
-  gate_edge_ids <- dagri_record_strings(gates, "edge_id")
-  edge_at <- if (is.null(gate_edge_ids)) NULL else match(gate_edge_ids, index$edge_ids)
+  use_fast <- !dagri_has_bytes_encoding(index$edge_ids) &&
+    !dagri_has_bytes_encoding(index$node_ids) &&
+    !dagri_has_bytes_encoding(scoped_targets)
+  gate_edge_ids <- if (use_fast) dagri_record_strings(gates, "edge_id") else NULL
+  if (!is.null(gate_edge_ids)) {
+    plain <- nzchar(gate_edge_ids)
+    edge_at <- match(gate_edge_ids, index$edge_ids)
+  } else if (use_fast) {
+    extracted <- dagri_extract_plain_strings(gates, "edge_id")
+    plain <- extracted$plain & nzchar(extracted$values)
+    edge_at <- rep(NA_integer_, length(gates))
+    if (any(plain)) {
+      edge_at[plain] <- match(extracted$values[plain], index$edge_ids)
+    }
+  } else {
+    plain <- logical(length(gates))
+    edge_at <- rep(NA_integer_, length(gates))
+  }
   in_scope <- logical(length(index$node_ids))
-  in_scope[match(scoped_targets, index$node_ids)] <- TRUE
+  if (any(plain)) {
+    in_scope[match(scoped_targets, index$node_ids)] <- TRUE
+  }
 
   pending_gates <- vector("list", length(gates))
   k <- 0L
@@ -385,11 +404,12 @@ dagri_pending_gates_impl <- function(graph, scoped_targets, index) {
       next
     }
 
-    if (is.null(edge_at)) {
+    if (plain[[i]]) {
+      pos <- edge_at[[i]]
+      found <- !is.na(pos)
+    } else {
       edge <- graph$edges[[gate$edge_id]]
       found <- !is.null(edge)
-    } else {
-      found <- !is.na(edge_at[[i]])
     }
     if (!found) {
       abort_dagri(
@@ -399,10 +419,10 @@ dagri_pending_gates_impl <- function(graph, scoped_targets, index) {
       )
     }
 
-    targeted <- if (is.null(edge_at)) {
-      edge$to %in% scoped_targets
+    targeted <- if (plain[[i]]) {
+      in_scope[[index$edge_to[[pos]]]]
     } else {
-      in_scope[[index$edge_to[[edge_at[[i]]]]]]
+      edge$to %in% scoped_targets
     }
     if (targeted) {
       k <- k + 1L
