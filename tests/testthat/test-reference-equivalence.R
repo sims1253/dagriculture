@@ -1,5 +1,6 @@
 # Each block compares one algorithm with the slow reference in
 # helper-reference-implementations.R on seeded random graphs.
+# jarl-ignore-file undesirable_operator: tests unexported helpers via `:::`
 
 describe("dagri_validate_graph() matches the per-record reference", {
   it("accepts and refuses exactly what the reference does", {
@@ -113,7 +114,7 @@ describe("dagri_validate_graph() reports the record the original loop reports", 
     set.seed(31)
     for (trial in seq_len(200)) {
       graph <- ref_random_graph(sample(5:30, 1), sample(10:40, 1), decorate = 0.3)
-      for (k in sample(seq_along(graph$edges), sample(1:3, 1))) {
+      for (k in sample(seq_along(graph$edges), sample.int(3, 1))) {
         graph$edges[[k]]$from <- switch(
           sample(c("factor", "named", "dangling", "loop", "null"), 1),
           factor = factor(graph$edges[[k]]$from),
@@ -290,15 +291,23 @@ describe("dagri_mermaid() renders what the original renderer rendered", {
         expect_identical(
           dagri_mermaid(
             graph,
-            node_label = label_cb, node_class = class_cb, gate_label = gate_cb,
-            include_resolved_gates = resolved, direction = "LR",
-            class_defs = "classDef even fill:#eee", header = "%%{init: {}}%%"
+            node_label = label_cb,
+            node_class = class_cb,
+            gate_label = gate_cb,
+            include_resolved_gates = resolved,
+            direction = "LR",
+            class_defs = "classDef even fill:#eee",
+            header = "%%{init: {}}%%"
           ),
           ref_mermaid(
             graph,
-            node_label = label_cb, node_class = class_cb, gate_label = gate_cb,
-            include_resolved_gates = resolved, direction = "LR",
-            class_defs = "classDef even fill:#eee", header = "%%{init: {}}%%"
+            node_label = label_cb,
+            node_class = class_cb,
+            gate_label = gate_cb,
+            include_resolved_gates = resolved,
+            direction = "LR",
+            class_defs = "classDef even fill:#eee",
+            header = "%%{init: {}}%%"
           )
         )
       }
@@ -377,28 +386,33 @@ describe("public functions refuse damaged graphs as they did before", {
     set.seed(808)
     for (trial in seq_len(150)) {
       n <- sample(c(2:6, 20), 1)
-      graph <- ref_random_graph(n, m = sample(1:(2 * n), 1), decorate = 0.3)
+      graph <- ref_random_graph(n, m = sample.int(2 * n, 1), decorate = 0.3)
       graph <- ref_damage_graph(graph, setdiff(ref_damage_kinds, ref_declared_damage))
       id <- names(graph$nodes)[[1]]
       info <- paste("trial", trial)
       expect_identical(
-        ref_outcome(dagri_topo_order(graph)), ref_outcome(ref_topo_order(graph)),
+        ref_outcome(dagri_topo_order(graph)),
+        ref_outcome(ref_topo_order(graph)),
         info = info
       )
       expect_identical(
-        ref_outcome(dagri_plan(graph, targets = id)), ref_outcome(ref_plan(graph, targets = id)),
+        ref_outcome(dagri_plan(graph, targets = id)),
+        ref_outcome(ref_plan(graph, targets = id)),
         info = info
       )
       expect_identical(
-        ref_outcome(dagri_terminal(graph)), ref_outcome(ref_terminal(graph)),
+        ref_outcome(dagri_terminal(graph)),
+        ref_outcome(ref_terminal(graph)),
         info = info
       )
       expect_identical(
-        ref_outcome(dagri_mermaid(graph)), ref_outcome(ref_mermaid(graph)),
+        ref_outcome(dagri_mermaid(graph)),
+        ref_outcome(ref_mermaid(graph)),
         info = info
       )
       expect_identical(
-        ref_outcome(dagri_graph_diff(graph, graph)), ref_outcome(ref_graph_diff(graph, graph)),
+        ref_outcome(dagri_graph_diff(graph, graph)),
+        ref_outcome(ref_graph_diff(graph, graph)),
         info = info
       )
     }
@@ -424,7 +438,10 @@ describe("dagri_remove_node() removes what the original removed", {
       eid <- sprintf("x%d", k)
       hub$edges[[eid]] <- list(id = eid, from = "v1", to = "v2", type = "data", metadata = list())
       hub$gates[[sprintf("q%d", k)]] <- list(
-        id = sprintf("q%d", k), edge_id = eid, status = "pending", metadata = list()
+        id = sprintf("q%d", k),
+        edge_id = eid,
+        status = "pending",
+        metadata = list()
       )
     }
     hub$gates[["other"]] <- list(id = "other", edge_id = "x7", status = "resolved")
@@ -473,7 +490,8 @@ describe("declared differences on graphs the validator should refuse", {
 describe("records that are objects take the path that reads fields with `$`", {
   it("refuses an edge whose class makes `$to` name a missing node", {
     registerS3method(
-      "$", "dagri_test_record",
+      "$",
+      "dagri_test_record",
       function(x, name) if (identical(name, "to")) "ghost" else .subset2(x, name)
     )
     graph <- ref_random_graph(4, 3, parallel = 0, gates = 0)

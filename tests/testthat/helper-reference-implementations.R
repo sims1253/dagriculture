@@ -244,10 +244,22 @@ ref_validate_graph <- function(graph) {
 # Damage a valid random graph in one of several ways the validator must
 # notice (or, for the harmless variants, must accept).
 ref_damage_kinds <- c(
-  "dangling_from", "dangling_to", "self_loop", "no_from", "atomic_edge",
-  "null_edge", "na_from", "vector_from", "named_from", "partial_name",
-  "factor_from", "dangling_gate", "malformed_gate", "na_gate",
-  "vector_gate", "none"
+  "dangling_from",
+  "dangling_to",
+  "self_loop",
+  "no_from",
+  "atomic_edge",
+  "null_edge",
+  "na_from",
+  "vector_from",
+  "named_from",
+  "partial_name",
+  "factor_from",
+  "dangling_gate",
+  "malformed_gate",
+  "na_gate",
+  "vector_gate",
+  "none"
 )
 
 # The damage the validator lets through and the index now treats
@@ -264,26 +276,56 @@ ref_damage_graph <- function(graph, kinds = ref_damage_kinds) {
   how <- sample(kinds, 1)
   switch(
     how,
-    dangling_from = graph$edges[[eid]]$from <- "ghost",
-    dangling_to = graph$edges[[eid]]$to <- "ghost",
-    self_loop = graph$edges[[eid]]$to <- graph$edges[[eid]]$from,
-    no_from = graph$edges[[eid]]$from <- NULL,
-    atomic_edge = graph$edges[[eid]] <- c(from = "v1", to = "v2"),
-    null_edge = graph$edges[k] <- list(NULL),
-    na_from = graph$edges[[eid]]$from <- NA_character_,
-    vector_from = graph$edges[[eid]]$from <- c(graph$edges[[eid]]$from, "v1"),
-    named_from = graph$edges[[eid]]$from <- c(src = graph$edges[[eid]]$from),
+    dangling_from = {
+      graph$edges[[eid]]$from <- "ghost"
+    },
+    dangling_to = {
+      graph$edges[[eid]]$to <- "ghost"
+    },
+    self_loop = {
+      graph$edges[[eid]]$to <- graph$edges[[eid]]$from
+    },
+    no_from = {
+      graph$edges[[eid]]$from <- NULL
+    },
+    atomic_edge = {
+      graph$edges[[eid]] <- c(from = "v1", to = "v2")
+    },
+    null_edge = {
+      graph$edges[k] <- list(NULL)
+    },
+    na_from = {
+      graph$edges[[eid]]$from <- NA_character_
+    },
+    vector_from = {
+      graph$edges[[eid]]$from <- c(graph$edges[[eid]]$from, "v1")
+    },
+    named_from = {
+      graph$edges[[eid]]$from <- c(src = graph$edges[[eid]]$from)
+    },
     partial_name = {
       graph$edges[[eid]]$fromage <- graph$edges[[eid]]$from
       graph$edges[[eid]]$from <- NULL
     },
-    factor_from = graph$edges[[eid]]$from <- factor(graph$edges[[eid]]$from),
-    dangling_gate = graph$gates[["q_bad"]] <- list(
-      id = "q_bad", edge_id = "ghost", status = "pending"
-    ),
-    malformed_gate = graph$gates[["q_bad"]] <- list(id = "q_bad", status = "pending"),
-    na_gate = graph$gates[["q_bad"]] <- list(id = "q_bad", edge_id = NA_character_),
-    vector_gate = graph$gates[["q_bad"]] <- list(id = "q_bad", edge_id = c(eid, eid)),
+    factor_from = {
+      graph$edges[[eid]]$from <- factor(graph$edges[[eid]]$from)
+    },
+    dangling_gate = {
+      graph$gates[["q_bad"]] <- list(
+        id = "q_bad",
+        edge_id = "ghost",
+        status = "pending"
+      )
+    },
+    malformed_gate = {
+      graph$gates[["q_bad"]] <- list(id = "q_bad", status = "pending")
+    },
+    na_gate = {
+      graph$gates[["q_bad"]] <- list(id = "q_bad", edge_id = NA_character_)
+    },
+    vector_gate = {
+      graph$gates[["q_bad"]] <- list(id = "q_bad", edge_id = c(eid, eid))
+    },
     none = NULL
   )
   graph
@@ -535,7 +577,8 @@ ref_node_status <- function(graph, topo_order, external_blocked) {
     pending <- unlist(
       lapply(index$reverse_edges[[node_id]], function(eid) index$pending_gate_ids_by_edge[[eid]]),
       use.names = FALSE
-    ) %||% character(0)
+    ) %||%
+      character(0)
     node_status[[node_id]] <- list(
       state = node$state,
       block_reason = node$block_reason,

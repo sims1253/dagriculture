@@ -42,7 +42,13 @@ dagri_recompute_state_impl <- function(graph, index) {
       }
       k <- k + 1L
     }
-    status[[u]] <- if (blocked) 3L else if (gated[[u]]) 2L else 1L
+    status[[u]] <- if (blocked) {
+      3L
+    } else if (gated[[u]]) {
+      2L
+    } else {
+      1L
+    }
   }
 
   state <- c("ready", "blocked", "blocked")
