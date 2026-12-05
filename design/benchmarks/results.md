@@ -1,18 +1,20 @@
 # Benchmark results
 
 `origin/master` at 64a114b ("before") against `perf/measure-and-fix` at
-1935946 ("after"; later commits change only NEWS and this directory), each
-installed into its own library and run with `bench.R` at the default
-settings: budget 5 s, a single call interrupted after 30 s, sizes 100 to
-100 000 nodes, single-edit chain builds of 100 to 10 000 nodes. Each side
-ran one process per shape, with options
+1935946 ("after"), each installed into its own library and run with `bench.R`
+at the default settings: budget 5 s, a single call interrupted after 30 s,
+sizes 100 to 100 000 nodes, single-edit chain builds of 100 to 10 000 nodes.
+The timed operations cover all graph-taking exported functions (excluding the
+three lightweight constructors `dagri_graph()`, `dagri_kind()`, and
+`dagri_registry()`), plus internal `validate_graph` and the `print` methods.
+Each side ran one process per shape, with options
 
-- `chain`: all operations;
-- `layered`: `--ops='^(dagri_|validate|print|reject_)'`;
-- every other shape: `--ops='^(dagri_|validate|print)'`;
+- `chain`: all operations, `--loop-sizes=100,300,1000,3000,10000`, `--out=<side>-chain.csv`;
+- `layered`: `--ops='^(dagri_|validate|print|reject_)'`, `--out=<side>-layered.csv`;
+- every other shape (`fan`, `dense`, `parallel`, `gated`, `gated_fan`): `--ops='^(dagri_|validate|print)'`, `--out=<side>-<shape>.csv`;
 
-and `--loop-sizes=100,300,1000,3000,10000`. To regenerate the data, install
-both commits and run those commands (see README.md), then
+and concatenated the per-shape CSVs (keeping one header row) into `before.csv`
+and `after.csv` (exact commands in `README.md`), then ran
 `report.R before.csv after.csv`.
 
 The machine (12 cores, Linux, R 4.6.2) ran both sides at once, 14 benchmark
