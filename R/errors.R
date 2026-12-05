@@ -93,11 +93,15 @@ dagri_validate_graph <- function(graph) {
 
 # Pull one field from every record as a character vector, or NULL when any
 # record lacks it or holds anything but a single string. `.subset2()` matches
-# the field name exactly; a record that only has the field under a longer
-# name (which `$` would partially match) yields NULL here, so the caller
-# falls back to the per-record loop and keeps its exact semantics.
+# the field name exactly and skips method dispatch; a record that only has
+# the field under a longer name (which `$` would partially match), or that
+# is an object (whose class may define its own `$`), yields NULL here, so the
+# caller falls back to code that reads the field with `$` as the base did.
 dagri_record_strings <- function(records, field) {
-  if (!all(vapply(records, is.list, logical(1)))) {
+  if (
+    !all(vapply(records, is.list, logical(1))) ||
+      any(vapply(records, is.object, logical(1)))
+  ) {
     return(NULL)
   }
   tryCatch(
@@ -131,12 +135,13 @@ dagri_gates_look_valid <- function(gates, edge_ids) {
   !is.null(gate_edges) && !anyNA(gate_edges) && !anyNA(match(gate_edges, edge_ids))
 }
 
-# Which records the fast check cannot vouch for: anything but a list whose
-# `fields` are single non-NA strings found in `keys`. Returns the logical
+# Which records the fast check cannot vouch for: anything but a plain list
+# (not an object) whose `fields` are single non-NA strings found in `keys`. Returns the logical
 # `suspect` vector and the field values (NA where a value is not a single
 # string). Linear in the number of records.
 dagri_suspect_records <- function(records, fields, keys) {
-  suspect <- !vapply(records, is.list, logical(1), USE.NAMES = FALSE)
+  suspect <- !vapply(records, is.list, logical(1), USE.NAMES = FALSE) |
+    vapply(records, is.object, logical(1), USE.NAMES = FALSE)
   lists <- which(!suspect)
   values <- lapply(fields, function(field) {
     value <- rep(NA_character_, length(records))

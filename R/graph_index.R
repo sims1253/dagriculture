@@ -23,10 +23,17 @@ dagri_csr <- function(key, n) {
 }
 
 # The edge field `field` of every record as one string, for a graph that
-# dagri_validate_graph() accepted.
+# dagri_validate_graph() accepted. Records the fast path does not take are
+# read with `$`, as the validator and the base read them: with partial
+# matching and the record's own `$` method, if it has one.
 dagri_edge_endpoints <- function(edges, field) {
   dagri_record_strings(edges, field) %||%
-    vapply(edges, function(edge) as.character(edge[[field]]), character(1), USE.NAMES = FALSE)
+    vapply(
+      edges,
+      function(edge) as.character(do.call("$", list(edge, field))),
+      character(1),
+      USE.NAMES = FALSE
+    )
 }
 
 #' Build the internal integer index of a graph

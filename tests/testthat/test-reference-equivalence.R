@@ -344,12 +344,29 @@ describe("declared differences on graphs the validator should refuse", {
     expect_error(dagri_topo_order(graph), "values must be length 1")
   })
 
-  it("does not read `from` through partial matching of a longer field name", {
+})
+
+describe("records that are objects take the path that reads fields with `$`", {
+  it("refuses an edge whose class makes `$to` name a missing node", {
+    registerS3method(
+      "$", "dagri_test_record",
+      function(x, name) if (identical(name, "to")) "ghost" else .subset2(x, name)
+    )
+    graph <- ref_random_graph(4, 3, parallel = 0, gates = 0)
+    graph$edges[[2]] <- structure(graph$edges[[2]], class = "dagri_test_record")
+    expect_identical(
+      ref_outcome(dagri_validate_graph(graph)),
+      ref_outcome(ref_validate_references(graph))
+    )
+    expect_false(ref_outcome(dagri_validate_graph(graph))$ok)
+  })
+
+  it("reads `from` through partial matching as the base did", {
     graph <- ref_random_graph(3, 2, parallel = 0)
     graph$edges[[1]]$fromage <- graph$edges[[1]]$from
     graph$edges[[1]]$from <- NULL
-    expect_silent(dagri_validate_graph(graph))
-    expect_error(dagri_topo_order(graph), "values must be length 1")
+    expect_identical(ref_outcome(dagri_topo_order(graph)), ref_outcome(ref_topo_order(graph)))
+    expect_identical(ref_outcome(dagri_plan(graph)), ref_outcome(ref_plan(graph)))
   })
 })
 

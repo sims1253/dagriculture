@@ -250,11 +250,10 @@ ref_damage_kinds <- c(
   "vector_gate", "none"
 )
 
-# The two damages the validator lets through and the index now treats
-# differently from the base (declared differences, see NEWS): an endpoint
-# vector of two or more ids, and an edge whose `from` is only reachable by
-# partial matching of `$from`.
-ref_declared_damage <- c("vector_from", "partial_name")
+# The damage the validator lets through and the index now treats
+# differently from the base (a declared difference, see NEWS): an endpoint
+# vector of two or more ids.
+ref_declared_damage <- "vector_from"
 
 ref_damage_graph <- function(graph, kinds = ref_damage_kinds) {
   if (length(graph$edges) == 0) {
