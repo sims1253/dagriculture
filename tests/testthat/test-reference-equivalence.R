@@ -47,7 +47,8 @@ describe("dagri_validate_graph() reports the record the original loop reports", 
       }
       if (length(graph$gates) > 0 && stats::runif(1) < 0.5) {
         q <- sample(seq_along(graph$gates), 1)
-        graph$gates[[q]]$edge_id <- sample(list("ghost", NULL, factor(names(graph$edges)[[1]])), 1)[[1]]
+        bad_references <- list("ghost", NULL, factor(names(graph$edges)[[1]]))
+        graph$gates[[q]]$edge_id <- sample(bad_references, 1)[[1]]
       }
       expect_identical(
         ref_outcome(dagri_validate_graph(graph)),
